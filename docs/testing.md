@@ -66,7 +66,7 @@ TypeScript, entorno Node. En `src/`:
 
 Prueban la API y los jobs contra una base real: PostgreSQL 18 con PostGIS (la versión de producción) en
 Docker. Cada corrida levanta un contenedor nuevo con los datos en memoria, carga `db_restore/schema.sql`
-(producción, v1.0.0), `db_restore/reference-data.sql` y `db_restore/deploy.sql`, y lo borra al terminar.
+(producción), `db_restore/reference-data.sql` (datos de referencia y permisos de `ctapp`) y `db_restore/deploy.sql`, y lo borra al terminar.
 Así también comprueban que `deploy.sql` aplica sobre el schema de producción.
 
 - **Requisitos:** Docker. La primera vez descarga la imagen `postgis/postgis:18-3.6`.
