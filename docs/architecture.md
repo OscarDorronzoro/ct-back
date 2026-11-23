@@ -73,8 +73,9 @@ registradas.
 Los gateways reciben los mensajes transmitidos por los collares mediante
 LoRa y los envían al backend mediante HTTPS.
 
-El gateway está implementado sobre un microcontrolador ESP8266 y utiliza un
-módulo LoRa basado en SX1278.
+El gateway está implementado sobre un microcontrolador ESP32 y utiliza un
+módulo LoRa SX1276 (915 MHz) con antena J-pole. Se alimenta con panel solar y
+batería, y llega a internet por la conexión Starlink del establecimiento.
 
 ### Collares
 
@@ -85,9 +86,10 @@ y transmite los datos mediante LoRa.
 
 El hardware utilizado incluye:
 
-- ESP8266.
-- Módulo LoRa SX1278.
-- Receptor GPS NEO-6M.
+- ESP32-C3.
+- Módulo LoRa SX1276 (915 MHz).
+- Receptor GPS u-blox NEO-6M con antena de parche.
+- Batería 18650 con panel solar y buzzer para el vallado virtual.
 
 Los datos transmitidos incluyen información de posicionamiento y parámetros
 relacionados con la calidad de la señal y el estado del dispositivo.
@@ -99,7 +101,7 @@ manera:
 
 ```mermaid
 flowchart TD
-    Collar["Collar<br/>GPS + LoRa"] -->|LoRa| Gateway["Gateway<br/>ESP8266"]
+    Collar["Collar<br/>GPS + LoRa"] -->|LoRa| Gateway["Gateway<br/>ESP32"]
     Gateway -->|HTTPS| Backend["Backend<br/>Node.js + Express"]
     Backend -->|SQL| Database["PostgreSQL + PostGIS"]
     Frontend["Frontend<br/>React + Vite"] -->|HTTP| Backend
