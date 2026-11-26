@@ -14,6 +14,15 @@ const breedRepository = {
     return breed ?? null;
   },
 
+  async findByName(name, tx = db) {
+    const [breed] = await tx
+      .select()
+      .from(breeds)
+      .where(eq(breeds.name, name));
+
+    return breed ?? null;
+  },
+
   async findAll(options = {}, tx = db) {
     const conditions = buildConditions(breeds, options.where);
 
