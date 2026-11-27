@@ -1,5 +1,6 @@
 import authService from './auth.service';
 import requestInfo from './requestInfo.util';
+import loginAttempts from './loginAttempts';
 import { refreshTokenCookie } from './auth.validator';
 
 const ACCESS_TOKEN_COOKIE = 'auth_token';
@@ -19,13 +20,27 @@ function authController() {
     try {
       const { username, password } = req.validated.body;
       const user = { username, password };
+      const client = requestInfo(req);
 
-      const loggedUser = await authService.login(user, requestInfo(req));
+      // Checked before the password: a blocked client doesn't get to try it, nor to spend bcrypt
+      const retryAfter = loginAttempts.retryAfter(client.ip, username);
+
+      if (retryAfter > 0) {
+        return res.status(429)
+          .set('Retry-After', String(retryAfter))
+          .json({ error: 'TOO_MANY_LOGIN_ATTEMPTS' });
+      }
+
+      const loggedUser = await authService.login(user, client);
 
       if (!loggedUser) {
+        loginAttempts.fail(client.ip, username);
+
         return res.status(401)
           .json({ error: 'Invalid username or password' });
       }
+
+      loginAttempts.succeed(client.ip, username);
 
       res.cookie(
         ACCESS_TOKEN_COOKIE,

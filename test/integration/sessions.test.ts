@@ -43,6 +43,44 @@ describe('login', () => {
     expect(wrong.body).toEqual(unknown.body);
   });
 
+  // The limit is kept in memory for the whole file: each test uses its own IPs
+  it('blocks a user from an IP after 5 failures, even with the right password', async () => {
+    await createUser('ana', ['viewer']);
+    const attacker = apiClient({ ip: '203.0.113.1' });
+
+    const failures = [];
+    for (let i = 0; i < 5; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      failures.push((await attacker.login('ana', 'not-the-password')).status);
+    }
+    const blocked = await attacker.login('ana', PASSWORD);
+    const otherIp = await apiClient({ ip: '203.0.113.2' }).login('ana', PASSWORD);
+
+    expect(failures).toEqual([401, 401, 401, 401, 401]);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error).toBe('TOO_MANY_LOGIN_ATTEMPTS');
+    expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+    expect(blocked.headers['set-cookie']).toBeUndefined();
+    expect(otherIp.status).toBe(200);
+  });
+
+  it('starts the count over after a right password', async () => {
+    await createUser('ana', ['viewer']);
+    const client = apiClient({ ip: '203.0.113.3' });
+    const failFourTimes = async () => {
+      for (let i = 0; i < 4; i += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        await client.login('ana', 'not-the-password');
+      }
+    };
+
+    await failFourTimes();
+    expect((await client.login('ana', PASSWORD)).status).toBe(200);
+    await failFourTimes();
+
+    expect((await client.login('ana', PASSWORD)).status).toBe(200);
+  });
+
   it('asks for a session in the API, and refuses old tokens with a numeric role', async () => {
     expect((await apiClient().get('/api/cows')).status).toBe(401);
 
