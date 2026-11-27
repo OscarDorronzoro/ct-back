@@ -9,7 +9,8 @@ type Method = 'get' | 'post' | 'put' | 'delete';
 
 // A client of the API, like a browser: keeps the cookies of the session. The app sets them
 // `secure`, so supertest's jar wouldn't send them back over http: they're kept here.
-export function apiClient() {
+// `ip` is the address Nginx would forward (X-Forwarded-For): the login limit counts per IP.
+export function apiClient({ ip }: { ip?: string } = {}) {
   const cookies = new Map<string, string>();
 
   const keepCookies = (res: request.Response) => {
@@ -34,6 +35,10 @@ export function apiClient() {
 
   const send = async (method: Method, url: string, body?: object) => {
     let req = request(app)[method](url);
+
+    if (ip) {
+      req = req.set('X-Forwarded-For', ip);
+    }
 
     if (cookies.size > 0) {
       req = req.set('Cookie', [...cookies].map(([name, value]) => `${name}=${value}`).join('; '));

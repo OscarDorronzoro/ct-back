@@ -126,6 +126,20 @@ Autentica un usuario y devuelve un token JWT.
 #### Errores
 - 401 Unauthorized: credenciales inválidas.
 - 400 Bad Request: datos requeridos ausentes o inválidos.
+- 429 Too Many Requests (`TOO_MANY_LOGIN_ATTEMPTS`): demasiados intentos fallidos. El encabezado
+  `Retry-After` y el campo `retryAfter` del cuerpo indican los segundos que faltan para volver a
+  intentar.
+
+#### Límite de intentos
+
+Se cuentan solo los intentos fallidos, en ventanas de 15 minutos:
+
+- 5 por usuario desde una misma IP. Se cuenta por IP para que nadie pueda bloquear a un usuario
+  fallando a propósito con su nombre. Un inicio de sesión correcto vuelve a cero esta cuenta.
+- 20 por IP, para una dirección que prueba muchos usuarios.
+
+Mientras está bloqueado, el pedido se rechaza antes de verificar la contraseña, aunque sea la
+correcta. Los contadores están en memoria: un reinicio del backend los borra.
 
 ### GET /api/auth/me
 
