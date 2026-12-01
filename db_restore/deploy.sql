@@ -37,3 +37,22 @@ CREATE TABLE dw.ml_runs (
 );
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON dw.fact_behavior_daily, dw.fact_activity_anomaly, dw.ml_runs TO ctapp;
+
+-- Database user of ctml -------------------------------------------------------------------------------------
+-- ctml connects with its own user, with access only to what it reads and writes. The password is set by
+-- hand, never in this file: \password ctml (psql), and then in the .env of ctml.
+
+CREATE ROLE ctml LOGIN;
+
+GRANT USAGE ON SCHEMA public, dw TO ctml;
+
+-- Reads: the positions of the cows and the daily activity of the dw (only the columns it uses)
+GRANT SELECT (cow_id, recorded_at, location) ON positions TO ctml;
+GRANT SELECT (date_key, cow_id, positions, distance_m, moving_min, resting_min) ON dw.fact_daily_activity TO ctml;
+
+-- Writes: each run replaces the results (DELETE and COPY) and records itself
+GRANT INSERT, DELETE ON dw.fact_behavior_daily, dw.fact_activity_anomaly TO ctml;
+GRANT INSERT ON dw.ml_runs TO ctml;
+
+-- The backend only reads the results (the default privileges of dw gave it writing too)
+REVOKE INSERT, UPDATE, DELETE ON dw.fact_behavior_daily, dw.fact_activity_anomaly, dw.ml_runs FROM ctapp;
