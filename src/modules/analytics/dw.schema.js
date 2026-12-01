@@ -155,3 +155,34 @@ export const etlRuns = dw.table('etl_runs', {
   stats: jsonb(),
   error: varchar(),
 });
+
+// Machine learning (../ctml): written by its daily run, which replaces the whole history. The
+// backend only reads them.
+
+// Minutes of each behavior per cow and farm day (hidden Markov model over steps and turns)
+export const factBehaviorDaily = dw.table('fact_behavior_daily', {
+  dateKey: date('date_key', { mode: 'string' }).notNull(),
+  cowId: integer('cow_id').notNull(),
+  restingMin: real('resting_min').notNull(),
+  grazingMin: real('grazing_min').notNull(),
+  walkingMin: real('walking_min').notNull(),
+  // With a known track (gaps over 2 h are not observed)
+  observedMin: real('observed_min').notNull(),
+}, (table) => [primaryKey({ columns: [table.dateKey, table.cowId] })]);
+
+// Complete days of a cow compared with its own history. reasons: [{ feature, direction, z }]
+export const factActivityAnomaly = dw.table('fact_activity_anomaly', {
+  dateKey: date('date_key', { mode: 'string' }).notNull(),
+  cowId: integer('cow_id').notNull(),
+  score: real().notNull(),
+  isAnomaly: boolean('is_anomaly').notNull(),
+  reasons: jsonb().notNull(),
+}, (table) => [primaryKey({ columns: [table.dateKey, table.cowId] })]);
+
+export const mlRuns = dw.table('ml_runs', {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  startedAt: ts('started_at').notNull(),
+  finishedAt: ts('finished_at').notNull(),
+  stats: jsonb(),
+  error: varchar(),
+});

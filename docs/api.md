@@ -791,8 +791,13 @@ consulta combina piezas de un **catálogo** definido en el backend
 (`src/modules/analytics/explorer.catalog.js`):
 
 - **Datasets:** `activity` (actividad diaria), `zoneVisits` (uso de zonas), `stops` (descansos),
-  `weather` (clima), `pasture` (NDVI de los potreros), `health` (sanidad, requiere `health:read`) y
-  `battery` (batería de los collares, requiere `collars:read`). El resto requiere `map:read`.
+  `weather` (clima), `pasture` (NDVI de los potreros), `behavior` (comportamiento: descanso,
+  pastoreo y desplazamiento), `anomalies` (días anómalos y su desvío principal), `health` (sanidad,
+  requiere `health:read`) y `battery` (batería de los collares, requiere `collars:read`). El resto
+  requiere `map:read`.
+
+`behavior` y `anomalies` leen los resultados de los modelos de aprendizaje automático (`../ctml`),
+que los recalcula una vez por día (`dw.fact_behavior_daily`, `dw.fact_activity_anomaly`).
 
 El NDVI de los potreros y de la zona general lo trae un job diario de la Statistical API de Copernicus
 Data Space (imágenes Sentinel-2): por cada imagen, la media, el mínimo y el máximo del índice en los
@@ -865,6 +870,44 @@ o `null`. `truncated`: había más filas que `limit`.
 
 Valores de una dimensión en un rango, para los filtros: `?dataset=activity&dimension=group&dateFrom=…&dateTo=…`.
 Devuelve `[{ "value": "Rodeo 1", "label": "Rodeo 1" }]` (hasta 500, por etiqueta).
+
+### GET /api/analytics/cows/:cowId/behavior
+
+Comportamiento y anomalías de una vaca en los últimos días, para su ficha. Requiere `map:read`.
+
+- `days`: cantidad de días hasta hoy inclusive (1 a 366, por defecto 30).
+
+#### Response
+
+```json
+{
+  "from": "2026-11-02",
+  "to": "2026-12-01",
+  "days": [
+    {
+      "date": "2026-11-30",
+      "behavior": { "restingMin": 900, "grazingMin": 400, "walkingMin": 140, "observedMin": 1440 },
+      "anomaly": {
+        "isAnomaly": true,
+        "score": 0.61,
+        "reasons": [
+          { "feature": "distance_per_hour", "direction": "low", "z": -4.1, "label": "Caminó menos que lo habitual" }
+        ]
+      }
+    }
+  ],
+  "lastRun": { "finishedAt": "2026-12-01T07:41:03.000Z", "ok": true }
+}
+```
+
+- Solo vienen los días con algún resultado. `behavior` es `null` si el día no tiene comportamiento, y
+  `anomaly` es `null` si no se evaluó (día incompleto o sin historia suficiente de la vaca).
+- `reasons`: medidas que se desvían de la historia de la vaca, la más fuerte primero.
+- `lastRun`: última corrida de los modelos (`ok: false` si falló), o `null` si nunca corrieron.
+
+#### Status
+- 200 OK
+- 403 Forbidden
 
 ## Categories
 
@@ -1167,7 +1210,8 @@ Autenticación vía api key. Requerida mediante autenticación de gateway.
 #### Request
 
 - `collarId`: código LoRa del collar (0 si no tiene, por ejemplo en `join`).
-- `latitude`, `longitude`: `-1` indica que no hay posición.
+- `latitude`, `longitude`: `-1`, `null` o ausentes indican que no hay posición (boot, diag, posición sin fix).
+- Los campos numéricos opcionales (`hdop`, `voltage`, `rssi`, `snr`, `seq`, ...) aceptan `null` cuando no hay valor.
 - `recordedAt`: opcional (sin hora NTP en el gateway se usa la hora de recepción).
 - `type`: `pos`, `sleep`, `boot`, `diag`, `ack`, `join`, `ota` o `unknown`. Sin `type`: gateway anterior a los tipos de mensaje (posición).
 - `integrity`: `ok`, `repaired`, `bad`, `legacy` o `none`.

@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 
-import { FARM_TIMEZONE } from './analytics.constants';
+import { FARM_TIMEZONE, ANOMALY_FEATURES } from './analytics.constants';
 
 // Catalog of the explorer: what can be asked to the dw. A query only combines pieces of this file
 // (the values the user picks go as parameters), so it can't read anything else nor change data.
@@ -98,6 +98,15 @@ const DIMENSIONS = {
     text: () => sql`coalesce(f.product_name, 'Sin producto')`,
   },
 };
+
+// The measure that deviated the most that day (anomalies), as 'feature:direction'
+const MAIN_REASON = sql`(SELECT (r->>'feature') || ':' || (r->>'direction')
+  FROM jsonb_array_elements(f.reasons) r ORDER BY abs((r->>'z')::real) DESC LIMIT 1)`;
+const REASON_TEXTS = sql.join(
+  Object.entries(ANOMALY_FEATURES).flatMap(([feature, texts]) => Object.entries(texts)
+    .map(([direction, text]) => sql`WHEN ${`${feature}:${direction}`} THEN ${text}`)),
+  sql` `,
+);
 
 const hourOf = (column) => ({
   label: 'Hora del día',
@@ -224,6 +233,62 @@ export const DATASETS = {
       collars: { label: 'Collares', unit: null, expr: sql`count(DISTINCT f.collar_id)` },
     },
     dimensions: [...dateDims, 'collar', ...cowDims],
+  },
+
+  behavior: {
+    label: 'Comportamiento',
+    description: 'Tiempo que cada vaca pasa descansando, pastoreando o desplazándose por día, según un modelo de aprendizaje automático sobre sus movimientos. Las proporciones son sobre el tiempo con recorrido conocido.',
+    permission: 'map:read',
+    from: sql`dw.fact_behavior_daily f`,
+    date: sql`f.date_key`,
+    measures: {
+      // Shares first: the hours depend on how much of the day was observed
+      grazingShare: {
+        label: 'Pastoreo', unit: '%', expr: sql`100 * sum(f.grazing_min) / nullif(sum(f.observed_min), 0)`,
+      },
+      restingShare: {
+        label: 'Descanso', unit: '%', expr: sql`100 * sum(f.resting_min) / nullif(sum(f.observed_min), 0)`,
+      },
+      walkingShare: {
+        label: 'Desplazamiento', unit: '%', expr: sql`100 * sum(f.walking_min) / nullif(sum(f.observed_min), 0)`,
+      },
+      grazingHours: { label: 'Pastoreo por vaca y día', unit: 'h', expr: sql`avg(f.grazing_min) / 60` },
+      restingHours: { label: 'Descanso por vaca y día', unit: 'h', expr: sql`avg(f.resting_min) / 60` },
+      walkingHours: { label: 'Desplazamiento por vaca y día', unit: 'h', expr: sql`avg(f.walking_min) / 60` },
+      observedHours: { label: 'Tiempo observado por vaca y día', unit: 'h', expr: sql`avg(f.observed_min) / 60` },
+      cows: { label: 'Vacas', unit: null, expr: sql`count(DISTINCT f.cow_id)` },
+    },
+    dimensions: [...dateDims, ...cowDims, 'rain', 'temperature'],
+  },
+
+  anomalies: {
+    label: 'Anomalías de actividad',
+    description: 'Días en que una vaca se comportó distinto de lo habitual para ella (comparada con sus 3 semanas anteriores), según un modelo de aprendizaje automático. Solo días completos de vacas con historia suficiente.',
+    permission: 'map:read',
+    from: sql`dw.fact_activity_anomaly f`,
+    date: sql`f.date_key`,
+    measures: {
+      anomalousDays: { label: 'Días anómalos', unit: null, expr: sql`count(*) FILTER (WHERE f.is_anomaly)` },
+      anomalyShare: { label: 'Días anómalos sobre los evaluados', unit: '%', expr: sql`100 * avg(f.is_anomaly::int)` },
+      anomalousCows: {
+        label: 'Vacas con días anómalos', unit: null, expr: sql`count(DISTINCT f.cow_id) FILTER (WHERE f.is_anomaly)`,
+      },
+      score: { label: 'Puntaje de anomalía medio', unit: null, expr: sql`avg(f.score)` },
+      days: { label: 'Días evaluados', unit: null, expr: sql`count(*)` },
+    },
+    dimensions: [...dateDims, ...cowDims, 'anomaly', 'mainReason', 'rain', 'temperature'],
+    extraDimensions: {
+      anomaly: {
+        label: 'Anomalía',
+        value: () => sql`CASE WHEN f.is_anomaly THEN 'Anómalo' ELSE 'Normal' END`,
+      },
+      mainReason: {
+        label: 'Desvío principal',
+        value: () => sql`coalesce(${MAIN_REASON}, 'none')`,
+        text: () => sql`CASE coalesce(${MAIN_REASON}, 'none') ${REASON_TEXTS}
+          WHEN 'none' THEN 'Sin desvíos' ELSE ${MAIN_REASON} END`,
+      },
+    },
   },
 };
 

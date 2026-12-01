@@ -85,7 +85,8 @@ En `test/integration/`:
 | Archivo | Qué prueba |
 |---|---|
 | `sessions` | Login (cookies, `/me` con permisos, mismo error para usuario o contraseña incorrectos, límite de intentos fallidos (429 aun con la contraseña correcta, otra IP sigue entrando, vuelta a cero al acertar), tokens viejos con rol numérico); refresh con rotación, dos pestañas a la vez, reuso de un token rotado (cierra la sesión entera), token vencido; logout; sesiones de un usuario (cerrar una, cerrar todas menos la propia); permisos de cada rol en la API y unión de varios roles; el último administrador, también con dos administradores quitándose el rol o borrándose a la vez. |
-| `gateway` | Recepción con la clave del gateway (también revocado) y mensajes inválidos; posiciones con su vaca y la zona más chica que las contiene; motivos de mensajes inválidos (repetido, movimiento imposible, fuera del área, collar desconocido); eventos de sueño y despertar, niveles de batería con histéresis; salida y regreso al campo y entrada y salida de una zona de exclusión con dos posiciones seguidas, también entre lotes; notificaciones (una vez, con la vaca y el mapa, sin los regresos ni los eventos viejos, nada después de cerrar sesión, dispositivo dado de baja por el servicio, prueba); códigos distintos para collares creados a la vez. |
+| `gateway` | Recepción con la clave del gateway (también revocado) y mensajes inválidos; boot, diag y posiciones sin fix sin coordenadas; posiciones con su vaca y la zona más chica que las contiene; motivos de mensajes inválidos (repetido, movimiento imposible, fuera del área, collar desconocido); eventos de sueño y despertar, niveles de batería con histéresis; salida y regreso al campo y entrada y salida de una zona de exclusión con dos posiciones seguidas, también entre lotes; notificaciones (una vez, con la vaca y el mapa, sin los regresos ni los eventos viejos, nada después de cerrar sesión, dispositivo dado de baja por el servicio, prueba); códigos distintos para collares creados a la vez. |
+| `analytics` | Comportamiento de una vaca con sus anomalías (desvío más fuerte primero, días fuera del período); explorador de anomalías por desvío principal y de comportamiento por vaca. |
 | `breeds` | Alta y listado de razas; nombre repetido al crear y al renombrar (409); renombrar, también con el mismo nombre. |
 
 ## Frontend
@@ -110,6 +111,7 @@ En `src/`:
 | `shared/lib/geo/geo` | Distancias, áreas de polígonos, rumbo como punto cardinal y formatos. |
 | `widgets/map/lib/mapPoints` | Mapa: agrupación por collar, colores estables, recorridos y pesos del mapa de calor. |
 | `entities/zone/model/zoneStyles` | Color de cada tipo de zona y conversión de zonas a GeoJSON. |
+| `entities/behavior/model/behaviorSummary` | Comportamiento de una vaca: proporciones pesadas por el tiempo observado, de un día, días anómalos y días faltantes del período. |
 | `entities/health-event/model/eventDisplay` | Cómo se muestra cada evento (título y datos según el tipo). |
 | `features/draw-zone/lib/drawGuide` | Guía del dibujo con mira (pantallas táctiles): lados dibujados, el siguiente, el de cierre y los vértices. |
 | `features/push-notifications/lib/serverKey` | Clave del servidor (base64url) en bytes para suscribir el navegador, y si una suscripción se hizo con esa clave. |
@@ -133,7 +135,7 @@ En `src/`:
 | `app/routes/ProtectedRoute` | Rutas privadas: muestra la página con sesión, manda al login sin sesión y ofrece reintentar si no se pudo verificar. |
 | `pages/login/ui/LoginPage` | Redirección después del login a la página pedida, o al mapa si ya hay sesión. |
 | `pages/settings/cows/form/ui/CowFormPage` | Qué envía el formulario de vaca: sin cambios, quitar collar, imagen y grupos, sexo y categoría, y qué campos puede cambiar cada rol (veterinario sin collar, técnico solo el collar). |
-| `pages/settings/cows/detail/ui/CowDetailPage` | Ficha de la vaca: datos, resumen sanitario y eventos; sin historia para quien no puede leerla; anular un evento con motivo. |
+| `pages/settings/cows/detail/ui/CowDetailPage` | Ficha de la vaca: datos, resumen sanitario y eventos; sin historia para quien no puede leerla; anular un evento con motivo; comportamiento de los últimos 30 días y días anómalos con sus motivos, sin pedirlo sin permiso de mapa. |
 | `pages/settings/cows/new-event/ui/HealthEventFormPage` | Registro de un evento: productos según el tipo, solo los campos del tipo y números, producto obligatorio. |
 | `pages/settings/commands/form/ui/CommandFormPage` | Envío de un comando: tipos según los permisos, parámetros completados, zonas que entran en el collar, versión de firmware, confirmación y faltantes. |
 | `pages/settings/commands/detail/ui/CommandDetailPage` | Detalle de un comando: estado por collar y cancelación con confirmación. |

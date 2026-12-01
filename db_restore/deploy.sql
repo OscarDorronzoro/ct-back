@@ -1,6 +1,6 @@
 -- Machine learning (ctml, ../ctml): behavior and activity anomalies of each cow and day --------------------
--- Written by the daily cron of ctml, which recomputes all the history in each run. The backend doesn't
--- read them yet. New tables only: nothing to undo when going back to v1.1.0.
+-- Written by the daily cron of ctml, which recomputes all the history in each run. The backend only
+-- reads them (explorer, card of the cow). New tables only: nothing to undo when going back to v1.1.0.
 
 CREATE TABLE dw.fact_behavior_daily (
   date_key date NOT NULL,
