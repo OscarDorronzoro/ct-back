@@ -24,6 +24,20 @@ firmwareRouter
     validate({ body: createFirmwareBody }),
     controller.post,
   )
+  // The binary of a firmware: uploaded later, or removed keeping the firmware documented
+  .put(
+    '/:firmwareId/file',
+    authorize('firmware:manage'),
+    manageFirmwareUpload.single('file'),
+    validate({ params: firmwareParams }),
+    controller.putBinary,
+  )
+  .delete(
+    '/:firmwareId/file',
+    authorize('firmware:manage'),
+    validate({ params: firmwareParams }),
+    controller.deleteBinary,
+  )
   .delete(
     '/:firmwareId',
     authorize('firmware:manage'),

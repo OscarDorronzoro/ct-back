@@ -5,6 +5,7 @@ import firmwareRepository from './firmware.repository';
 import zoneRepository from '../monitoring/zone.repository';
 
 import AppError from '../../shared/errors/AppError';
+import { boardOf } from './board.constants';
 import { FACTORY_PARAMS } from './collarParams.constants';
 import haversine from '../../shared/utils/positionHelper';
 import runInOrder from '../../shared/utils/runInOrder';
@@ -56,27 +57,58 @@ async function buildZonePayload({ zone, zoneId }) {
   return { zone, zoneId: zoneEntity.id, points };
 }
 
-// Without version: the latest firmware
-async function buildOtaPayload({ version }) {
-  const firmware = version
-    ? await firmwareRepository.findByVersion(version)
-    : await firmwareRepository.findLatest();
+// The firmware to install for each board of the collars: the version asked for or, without it, the
+// latest of each board. Every board needs it with its binary, or the whole command is refused.
+async function buildOtaPayload({ version }, collarList) {
+  const boards = [...new Set(collarList.map(boardOf))].sort();
 
-  if (!firmware) {
-    throw new AppError('FIRMWARE_NOT_FOUND', 404);
+  const found = await runInOrder(boards, async (boardVersion) => {
+    const firmware = version
+      ? await firmwareRepository.findByVersion(version, boardVersion)
+      : await firmwareRepository.findLatest(boardVersion);
+
+    return { boardVersion, firmware: firmware?.filename ? firmware : null };
+  });
+
+  const missing = found.filter((f) => !f.firmware).map((f) => f.boardVersion);
+
+  if (missing.length > 0) {
+    const collarCodes = collarList.filter((c) => missing.includes(boardOf(c))).map((c) => c.code);
+
+    const what = version ? `firmware ${version}` : 'firmware';
+
+    throw new AppError(
+      'FIRMWARE_NOT_AVAILABLE',
+      422,
+      `no ${what} with its binary for board ${missing.join(', ')} (collars ${collarCodes.join(', ')})`,
+    );
   }
 
   return {
-    firmwareId: firmware.id,
-    code: firmware.code,
-    version: firmware.version,
-    size: firmware.size,
-    md5: firmware.md5,
-    sha256: firmware.sha256,
+    version: version ?? null,
+    firmwares: found.map(({ boardVersion, firmware }) => ({
+      boardVersion,
+      firmwareId: firmware.id,
+      code: firmware.code,
+      version: firmware.version,
+      size: firmware.size,
+      md5: firmware.md5,
+      sha256: firmware.sha256,
+    })),
   };
 }
 
-async function buildPayload(type, body) {
+// Firmware of an OTA command for the board of the collar. Commands before boards have a single
+// one, for the prototype.
+function otaFirmwareFor(payload, collar) {
+  if (!payload.firmwares) {
+    return { ...payload, boardVersion: boardOf({}) };
+  }
+
+  return payload.firmwares.find((f) => f.boardVersion === boardOf(collar)) ?? null;
+}
+
+async function buildPayload(type, body, collarList) {
   switch (type) {
     case 'params':
       return { params: body.params };
@@ -88,7 +120,7 @@ async function buildPayload(type, body) {
       return { zone: body.zone };
 
     case 'ota':
-      return buildOtaPayload(body);
+      return buildOtaPayload(body, collarList);
 
     default:
       return null;
@@ -114,14 +146,18 @@ function toGatewayCommand(target, collar) {
     case 'zoneClear':
       return { ...command, zone: payload.zone };
 
-    case 'ota':
+    case 'ota': {
+      const firmware = otaFirmwareFor(payload, collar);
+
       return {
         ...command,
-        version: payload.code,
-        size: payload.size,
-        md5: payload.md5,
-        sha256: payload.sha256,
+        version: firmware.code,
+        boardVersion: firmware.boardVersion,
+        size: firmware.size,
+        md5: firmware.md5,
+        sha256: firmware.sha256,
       };
+    }
 
     // The collar has no code yet: the gateway addresses it by mac
     case 'assignCode':
@@ -144,8 +180,6 @@ const commandService = {
     const { type, target } = body;
     const collarIds = target === 'all' ? null : target.collarIds;
 
-    const payload = await buildPayload(type, body);
-
     return db.transaction(async (tx) => {
       let collarList;
 
@@ -162,6 +196,9 @@ const commandService = {
           throw new AppError('COLLAR_NOT_FOUND', 404);
         }
       }
+
+      // The OTA depends on the boards of the collars
+      const payload = await buildPayload(type, body, collarList);
 
       const command = await commandRepository.create({
         type,
@@ -263,9 +300,16 @@ const commandService = {
           type: options.type,
         }, tx);
 
-        await commandRepository.markDelivered(targets.map((t) => t.id), gatewayId, tx);
+        // An OTA without a firmware for the board of the collar (its board changed after the
+        // command was created) is not sent: the collar would refuse the binary anyway
+        const canSend = (t) => t.type !== 'ota' || Boolean(otaFirmwareFor(t.payload, collar));
+        const deliverable = targets.filter(canSend);
+        const unsupported = targets.filter((t) => !canSend(t));
 
-        gatewayCommands = targets.map((target) => toGatewayCommand(target, collar));
+        await commandRepository.completeTargets(unsupported.map((t) => t.id), 'unsupported', tx);
+        await commandRepository.markDelivered(deliverable.map((t) => t.id), gatewayId, tx);
+
+        gatewayCommands = deliverable.map((target) => toGatewayCommand(target, collar));
       }
 
       const cancel = await commandRepository.findToCancel(gatewayId, tx);

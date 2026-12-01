@@ -1,58 +1,35 @@
--- Machine learning (ctml, ../ctml): behavior and activity anomalies of each cow and day --------------------
--- Written by the daily cron of ctml, which recomputes all the history in each run. The backend only
--- reads them (explorer, card of the cow). New tables only: nothing to undo when going back to v1.1.0.
+-- Board versions and firmwares without binary ---------------------------------------------------------------
+-- The collars report their board (hardware) on boot: 1 = prototype, 2 = v10C. Each firmware is built for one
+-- board. A firmware can be only documented (no binary), and its binary uploaded or removed later.
 
-CREATE TABLE dw.fact_behavior_daily (
-  date_key date NOT NULL,
-  cow_id integer NOT NULL,
-  resting_min real NOT NULL,
-  grazing_min real NOT NULL,
-  walking_min real NOT NULL,
-  observed_min real NOT NULL,
-  PRIMARY KEY (date_key, cow_id)
-);
+ALTER TABLE collars ADD COLUMN board_version smallint
+  CONSTRAINT collars_board_version_check CHECK (board_version BETWEEN 1 AND 15);
+COMMENT ON COLUMN collars.board_version IS 'Board reported on boot; null = not reported yet (prototype)';
 
-COMMENT ON TABLE dw.fact_behavior_daily IS 'Minutes of each behavior per cow and farm day, from a hidden Markov model over the steps and turns';
-COMMENT ON COLUMN dw.fact_behavior_daily.observed_min IS 'Minutes with a known track (gaps over 2 h are not observed)';
+-- The existing firmwares are for the prototype
+ALTER TABLE firmwares ADD COLUMN board_version smallint NOT NULL DEFAULT 1
+  CONSTRAINT firmwares_board_version_check CHECK (board_version BETWEEN 1 AND 15);
+ALTER TABLE firmwares ALTER COLUMN board_version DROP DEFAULT;
 
-CREATE TABLE dw.fact_activity_anomaly (
-  date_key date NOT NULL,
-  cow_id integer NOT NULL,
-  score real NOT NULL,
-  is_anomaly boolean NOT NULL,
-  reasons jsonb NOT NULL,
-  PRIMARY KEY (date_key, cow_id)
-);
+-- Code and version are unique for each board (deleted firmwares included, as before)
+DROP INDEX firmwares_code_key;
+CREATE UNIQUE INDEX firmwares_code_key ON firmwares (code, board_version);
+DROP INDEX firmwares_version_key;
+CREATE UNIQUE INDEX firmwares_version_key ON firmwares (version, board_version);
 
-COMMENT ON TABLE dw.fact_activity_anomaly IS 'Complete days of each cow compared with its own history; only days with enough history';
-COMMENT ON COLUMN dw.fact_activity_anomaly.score IS 'Isolation Forest: higher is more unusual';
-COMMENT ON COLUMN dw.fact_activity_anomaly.reasons IS '[{feature, direction: high|low, z}] of the measures that deviate';
+-- The binary is optional: all its fields, or none
+ALTER TABLE firmwares
+  ALTER COLUMN filename DROP NOT NULL,
+  ALTER COLUMN size DROP NOT NULL,
+  ALTER COLUMN md5 DROP NOT NULL,
+  ALTER COLUMN sha256 DROP NOT NULL,
+  ADD CONSTRAINT firmwares_binary_check CHECK (
+    (filename IS NULL) = (size IS NULL)
+    AND (filename IS NULL) = (md5 IS NULL)
+    AND (filename IS NULL) = (sha256 IS NULL)
+  );
 
-CREATE TABLE dw.ml_runs (
-  id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  started_at timestamp with time zone NOT NULL,
-  finished_at timestamp with time zone NOT NULL,
-  stats jsonb,
-  error character varying
-);
-
-GRANT SELECT, INSERT, UPDATE, DELETE ON dw.fact_behavior_daily, dw.fact_activity_anomaly, dw.ml_runs TO ctapp;
-
--- Database user of ctml -------------------------------------------------------------------------------------
--- ctml connects with its own user, with access only to what it reads and writes. The password is set by
--- hand, never in this file: \password ctml (psql), and then in the .env of ctml.
-
-CREATE ROLE ctml LOGIN;
-
-GRANT USAGE ON SCHEMA public, dw TO ctml;
-
--- Reads: the positions of the cows and the daily activity of the dw (only the columns it uses)
-GRANT SELECT (cow_id, recorded_at, location) ON positions TO ctml;
-GRANT SELECT (date_key, cow_id, positions, distance_m, moving_min, resting_min) ON dw.fact_daily_activity TO ctml;
-
--- Writes: each run replaces the results (DELETE and COPY) and records itself
-GRANT INSERT, DELETE ON dw.fact_behavior_daily, dw.fact_activity_anomaly TO ctml;
-GRANT INSERT ON dw.ml_runs TO ctml;
-
--- The backend only reads the results (the default privileges of dw gave it writing too)
-REVOKE INSERT, UPDATE, DELETE ON dw.fact_behavior_daily, dw.fact_activity_anomaly, dw.ml_runs FROM ctapp;
+-- Result of the installation that the collar reports after an OTA (otaResult of its 'ota' message)
+ALTER TABLE command_targets
+  ADD COLUMN ota_result smallint,
+  ADD COLUMN ota_result_at timestamp with time zone;

@@ -1256,7 +1256,7 @@ Formato de cada comando según `type`:
 | `resetParams`, `diag`, `reboot`, `otaCancel` | — |
 | `zone` | `zone` (0..3), `points`: `[[lat, lon], ...]` |
 | `zoneClear` | `zone`: 0..3 o `"all"` |
-| `ota` | `version` (código), `size`, `md5`, `sha256`. El binario se descarga de `GET /api/rf/firmwares/:code` |
+| `ota` | `version` (código), `boardVersion` (placa del collar), `size`, `md5`, `sha256`. El binario se descarga de `GET /api/rf/firmwares/:code?boardVersion=N` |
 | `assignCode` | `collar: 0`, `mac`, `code` |
 
 #### Status
@@ -1300,14 +1300,18 @@ o ya terminados se ignoran.
 
 Descarga el binario de un firmware, para que el gateway lo sirva a los collares por WiFi.
 
+- `boardVersion`: placa del collar (query). Si se omite, 1 (prototipo): los gateways anteriores a las
+  placas no la envían.
+- 404 también si el firmware de ese código y placa no tiene binario (solo documentado).
+
 #### Autenticación
 
 Autenticación vía api key. Requerida mediante autenticación de gateway.
 
 #### Response
 
-`application/octet-stream`, con los encabezados `X-Firmware-Code`, `X-Firmware-Version`,
-`X-Firmware-MD5` y `X-Firmware-SHA256`.
+`application/octet-stream`, con `Content-Length` y los encabezados `X-Firmware-Code`,
+`X-Firmware-Version`, `X-Firmware-Board`, `X-Firmware-MD5` y `X-Firmware-SHA256`.
 
 #### Status
 200 OK
@@ -1387,7 +1391,7 @@ Crea un comando. Requiere `commands:send` y, según el tipo, `collars:write` o `
 | `params` | `params`: parámetros a cambiar, con sus rangos (ver tabla) |
 | `zone` | `zone` (lugar 0..3 en el collar), `zoneId`. La zona debe tener 3..16 vértices, a menos de 36 km del primero |
 | `zoneClear` | `zone`: 0..3 o `"all"` |
-| `ota` | `version`: `X.Y.Z`. Si se omite, la última subida |
+| `ota` | `version`: `X.Y.Z`. Si se omite, la última con binario de cada placa. Cada collar recibe el firmware de su placa (sin placa informada: el prototipo); si a alguna placa le falta esa versión con su binario, 422 `FIRMWARE_NOT_AVAILABLE` con los collares afectados |
 
 ```json
 { "type": "params", "target": { "collarIds": [129] }, "params": { "gpsOn": 90, "dayTime": 39600 } }
@@ -1482,15 +1486,22 @@ Obtiene un firmware.
 
 ### POST /api/firmwares
 
-Sube un firmware. Requiere `firmware:manage`.
+Agrega un firmware, con su binario o solo documentado (sin binario: no se puede instalar hasta
+subirlo). Requiere `firmware:manage`.
+
+Cada firmware es de una placa (`boardVersion`: 1 prototipo, 2 v10C); el código y la versión son
+únicos por placa. Los collares de esa placa que ya informaron ese código al encender (mensaje
+`boot`) toman su versión en ese momento. Mientras el firmware de un código no está cargado, el
+collar tiene `firmwareCode` pero `firmwareVersion` es `null`.
 
 #### Request
 
 `multipart/form-data`:
 
-- `file`: binario `.bin` del collar (máximo 4 MB).
+- `file`: binario `.bin` del collar (máximo 4 MB). Opcional.
 - `code`: código compilado en el firmware (1..255).
 - `version`: `X.Y.Z`.
+- `boardVersion`: placa (1..15).
 - `notes`: opcional.
 
 #### Status
@@ -1502,6 +1513,22 @@ Sube un firmware. Requiere `firmware:manage`.
 - 400 Bad Request: `VALIDATION_ERROR` (code, version), o `INVALID_FIRMWARE` si el archivo no es una imagen ESP.
 - 403 Forbidden
 - 409 Conflict: `FIRMWARE_CODE_IN_USE` o `FIRMWARE_VERSION_IN_USE`.
+
+### PUT /api/firmwares/:id/file
+
+Sube el binario de un firmware que no lo tiene (`multipart/form-data`, `file`). Requiere
+`firmware:manage`.
+
+- 200 OK: `{ "firmware": {...} }`
+- 400 `INVALID_FIRMWARE`; 404 `FIRMWARE_NOT_FOUND`; 409 `FIRMWARE_HAS_BINARY`.
+
+### DELETE /api/firmwares/:id/file
+
+Quita el binario de un firmware y lo deja documentado: ya no se puede instalar. Requiere
+`firmware:manage`.
+
+- 200 OK: `{ "firmware": {...} }` (sin `filename`, `size`, `md5` ni `sha256`)
+- 404 `FIRMWARE_NOT_FOUND`; 409 `FIRMWARE_IN_USE` si un comando OTA sin terminar lo está instalando.
 
 ### DELETE /api/firmwares/:id
 

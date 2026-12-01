@@ -1,4 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import webpush from 'web-push';
@@ -73,6 +75,9 @@ export async function setup(project: TestProject) {
     psql('-o', '/dev/null', '-f', `/tmp/${file}`);
   });
 
+  // Firmware binaries uploaded by the tests: a folder of their own, removed at the end
+  const firmwareRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cattle-firmwares-'));
+
   const port = docker('port', NAME, '5432/tcp').split(':').pop() as string;
   const vapid = webpush.generateVAPIDKeys();
 
@@ -88,9 +93,13 @@ export async function setup(project: TestProject) {
     VAPID_PUBLIC_KEY: vapid.publicKey,
     VAPID_PRIVATE_KEY: vapid.privateKey,
     VAPID_SUBJECT: 'mailto:tests@example.com',
+    FIRMWARE_ROOT: firmwareRoot,
   });
 
-  return () => docker('rm', '-f', '-v', NAME);
+  return () => {
+    docker('rm', '-f', '-v', NAME);
+    fs.rmSync(firmwareRoot, { recursive: true, force: true });
+  };
 }
 
 declare module 'vitest' {

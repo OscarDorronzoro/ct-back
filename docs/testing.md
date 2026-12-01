@@ -87,6 +87,7 @@ En `test/integration/`:
 | `sessions` | Login (cookies, `/me` con permisos, mismo error para usuario o contraseña incorrectos, límite de intentos fallidos (429 aun con la contraseña correcta, otra IP sigue entrando, vuelta a cero al acertar), tokens viejos con rol numérico); refresh con rotación, dos pestañas a la vez, reuso de un token rotado (cierra la sesión entera), token vencido; logout; sesiones de un usuario (cerrar una, cerrar todas menos la propia); permisos de cada rol en la API y unión de varios roles; el último administrador, también con dos administradores quitándose el rol o borrándose a la vez. |
 | `gateway` | Recepción con la clave del gateway (también revocado) y mensajes inválidos; boot, diag y posiciones sin fix sin coordenadas; posiciones con su vaca y la zona más chica que las contiene; motivos de mensajes inválidos (repetido, movimiento imposible, fuera del área, collar desconocido); eventos de sueño y despertar, niveles de batería con histéresis; salida y regreso al campo y entrada y salida de una zona de exclusión con dos posiciones seguidas, también entre lotes; notificaciones (una vez, con la vaca y el mapa, sin los regresos ni los eventos viejos, nada después de cerrar sesión, dispositivo dado de baja por el servicio, prueba); códigos distintos para collares creados a la vez. |
 | `analytics` | Comportamiento de una vaca con sus anomalías (desvío más fuerte primero, días fuera del período); explorador de anomalías por desvío principal y de comportamiento por vaca. |
+| `firmwares` | Placa y firmware del collar (el código del boot y la versión de su placa, también al subir el firmware después; la placa se conserva si un boot no la informa); firmwares solo documentados; código y versión únicos por placa; subir y quitar el binario (no durante un OTA); descarga del gateway por placa; OTA con el firmware de la placa de cada collar, el último de cada placa, rechazo si a una placa le falta, y el resultado de la instalación en el comando. |
 | `breeds` | Alta y listado de razas; nombre repetido al crear y al renombrar (409); renombrar, también con el mismo nombre. |
 
 ## Frontend
@@ -121,10 +122,10 @@ En `src/`:
 | `widgets/explorer/model/explorer` | Explorador: fechas de los períodos, armado de los gráficos (fecha en el eje, la otra dimensión como series, demasiadas series), escalas de los ejes, formatos y CSV. |
 | `entities/viewer/model/permissions` | Permisos del usuario (`can`). |
 | `widgets/navigation/model/navItems` | Opciones del menú que ve cada usuario según sus permisos. |
-| `entities/collar/model/collar` | Nombre para mostrar del collar. |
-| `entities/command/model/command` | Comandos: nombres de los tipos, estado de cada entrega, cuándo se puede cancelar, resumen de la lista. |
+| `entities/collar/model/collar` | Nombre para mostrar del collar y de su firmware (versión, o el código mientras no está cargado). |
+| `entities/command/model/command` | Comandos: nombres de los tipos, detalle del OTA (versión o la última de cada placa), estado de cada entrega y resultado de la instalación, cuándo se puede cancelar, resumen de la lista. |
 | `entities/command/model/collarParams` | Parámetros del collar: horas en UTC y locales, y cómo se muestra cada valor. |
-| `entities/firmware-version/model/firmware` | Nombre y tamaño para mostrar del firmware. |
+| `entities/firmware-version/model/firmware` | Nombre y tamaño para mostrar del firmware (o sin binario), el último instalable de cada placa y las versiones que tienen todas las placas. |
 | `pages/settings/commands/form/model/commandForm` | Formulario de comandos: validación, cuerpo del pedido según el tipo y qué comandos piden confirmación. |
 | `shared/lib/user-agent/userAgent` | Descripción del dispositivo de cada sesión. |
 
@@ -137,9 +138,9 @@ En `src/`:
 | `pages/settings/cows/form/ui/CowFormPage` | Qué envía el formulario de vaca: sin cambios, quitar collar, imagen y grupos, sexo y categoría, y qué campos puede cambiar cada rol (veterinario sin collar, técnico solo el collar). |
 | `pages/settings/cows/detail/ui/CowDetailPage` | Ficha de la vaca: datos, resumen sanitario y eventos; sin historia para quien no puede leerla; anular un evento con motivo; comportamiento de los últimos 30 días y días anómalos con sus motivos, sin pedirlo sin permiso de mapa. |
 | `pages/settings/cows/new-event/ui/HealthEventFormPage` | Registro de un evento: productos según el tipo, solo los campos del tipo y números, producto obligatorio. |
-| `pages/settings/commands/form/ui/CommandFormPage` | Envío de un comando: tipos según los permisos, parámetros completados, zonas que entran en el collar, versión de firmware, confirmación y faltantes. |
+| `pages/settings/commands/form/ui/CommandFormPage` | Envío de un comando: tipos según los permisos, parámetros completados, zonas que entran en el collar, versión de firmware (solo las que tienen todas las placas de los collares), confirmación y faltantes. |
 | `pages/settings/commands/detail/ui/CommandDetailPage` | Detalle de un comando: estado por collar y cancelación con confirmación. |
-| `pages/settings/firmwares/form/ui/FirmwareFormPage` | Subida de un firmware y rechazo del backend. |
+| `pages/settings/firmwares/form/ui/FirmwareFormPage` | Alta de un firmware con su placa, con o sin binario, y rechazo del backend. |
 | `shared/ui/form/FileField` | Elegir un archivo y rechazo de los que superan el límite. |
 | `shared/ui/form/SelectField` | Select accesible: combobox con el nombre de su etiqueta (o `ariaLabel`), la opción elegida como contenido, obligatorio, lista de opciones asociada. |
 | `shared/ui/form/FormField` | Label asociado al input y botón para mostrar la contraseña. |

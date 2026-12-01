@@ -30,12 +30,37 @@ function firmwareController() {
     }
   }
 
-  // multipart/form-data: file, code, version, notes
+  // multipart/form-data: file (optional), code, version, boardVersion, notes
   async function post(req, res, next) {
     try {
       const firmware = await firmwareService.create(req.validated.body, req.file, req.user.sub);
 
       return res.status(201)
+        .json({ firmware });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  // multipart/form-data: file
+  async function putBinary(req, res, next) {
+    try {
+      const { firmwareId } = req.validated.params;
+      const firmware = await firmwareService.uploadBinary(firmwareId, req.file);
+
+      return res.status(200)
+        .json({ firmware });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  async function deleteBinary(req, res, next) {
+    try {
+      const { firmwareId } = req.validated.params;
+      const firmware = await firmwareService.removeBinary(firmwareId);
+
+      return res.status(200)
         .json({ firmware });
     } catch (err) {
       return next(err);
@@ -63,6 +88,8 @@ function firmwareController() {
     getAll,
     get,
     post,
+    putBinary,
+    deleteBinary,
     del,
   };
 }

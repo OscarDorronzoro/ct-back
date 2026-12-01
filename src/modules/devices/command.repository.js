@@ -201,6 +201,29 @@ const commandRepository = {
       .returning();
   },
 
+  // Result of the installation reported by the collar: goes to its latest OTA handed to a gateway
+  async setOtaResult(collarId, otaResult, at, tx = db) {
+    const latest = tx
+      .select({ id: commandTargets.id })
+      .from(commandTargets)
+      .innerJoin(commands, eq(commands.id, commandTargets.commandId))
+      .where(and(
+        eq(commandTargets.collarId, collarId),
+        eq(commands.type, 'ota'),
+        isNotNull(commandTargets.deliveredAt),
+      ))
+      .orderBy(desc(commandTargets.deliveredAt))
+      .limit(1);
+
+    const [updated] = await tx
+      .update(commandTargets)
+      .set({ otaResult, otaResultAt: at })
+      .where(eq(commandTargets.id, sql`(${latest})`))
+      .returning();
+
+    return updated ?? null;
+  },
+
   // Targets not handed to a gateway yet are canceled here. Delivered ones are canceled
   // when the gateway reports them.
   async cancel(id, tx = db) {

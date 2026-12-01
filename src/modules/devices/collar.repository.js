@@ -5,6 +5,7 @@ import {
 
 import db from '../../shared/db/drizzle';
 import collars from './collar.schema';
+import { DEFAULT_BOARD_VERSION } from './board.constants';
 import buildConditions from '../../shared/utils/buildConditions';
 import escapeLike from '../../shared/utils/escapeLike';
 import unaccentIlike from '../../shared/utils/unaccentIlike';
@@ -135,6 +136,22 @@ const collarRepository = {
       .returning();
 
     return updated ?? null;
+  },
+
+  // Version of a firmware code in the collars of the board that reported it (they boot with the
+  // code only). A collar without a board reported runs the prototype one.
+  async setFirmwareVersion(firmwareCode, boardVersion, version, tx = db) {
+    const updated = await tx
+      .update(collars)
+      .set({ firmwareVersion: version, updatedAt: new Date() })
+      .where(and(
+        eq(collars.firmwareCode, firmwareCode),
+        sql`coalesce(${collars.boardVersion}, ${DEFAULT_BOARD_VERSION}) = ${boardVersion}`,
+        isNull(collars.deletedAt),
+      ))
+      .returning({ id: collars.id });
+
+    return updated.length;
   },
 
   async delete(id, tx = db) {

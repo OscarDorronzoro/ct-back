@@ -7,6 +7,8 @@ const collars = pgTable('collars', {
   code: smallint().notNull(),
   mac: varchar({ length: 12 }),
   firmwareCode: smallint('firmware_code'),
+  // Reported on boot; null = not reported yet (prototype)
+  boardVersion: smallint('board_version'),
   firmwareVersion: varchar('firmware_version'),
   params: jsonb(),
   description: text(),

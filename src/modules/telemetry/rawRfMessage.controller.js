@@ -90,12 +90,14 @@ function rawRfMessageController() {
     }
   }
 
-  // Firmware binary for the gateway, which serves it to the collars over WiFi
+  // Firmware binary for the gateway, which serves it to the collars over WiFi. ?boardVersion: the
+  // board of the collar (gateways before boards don't send it: the prototype)
   async function getFirmware(req, res, next) {
     try {
       const { code } = req.validated.params;
+      const { boardVersion } = req.validated.query;
 
-      const firmware = await firmwareService.getFile(code);
+      const firmware = await firmwareService.getFile(code, boardVersion);
 
       if (!firmware) {
         return res.status(404)
@@ -106,6 +108,7 @@ function rawRfMessageController() {
         'Content-Type': 'application/octet-stream',
         'X-Firmware-Code': firmware.code,
         'X-Firmware-Version': firmware.version,
+        'X-Firmware-Board': String(firmware.boardVersion),
         'X-Firmware-MD5': firmware.md5,
         'X-Firmware-SHA256': firmware.sha256,
       });

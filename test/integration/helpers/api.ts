@@ -66,6 +66,13 @@ export function gatewayClient(apiKey: string) {
       .post('/api/rf')
       .set('X-API-Key', apiKey)
       .send(message),
+    get: (url: string) => request(app)
+      .get(url)
+      .set('X-API-Key', apiKey),
+    results: (results: { id: number; result: string }[]) => request(app)
+      .post('/api/rf/commands/results')
+      .set('X-API-Key', apiKey)
+      .send({ results }),
   };
 }
 

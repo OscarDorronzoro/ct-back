@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict i3fwkFh3o7aV3PrFil2YTOqpd3nFOkULVX0k91fvhB0EgPcaz4gOnfsT8zBwgwJ
+\restrict 4RtDTmd1DXIAllB6H0JpWNHX9d5B7xHVkbgsWfiRSejJB7uEBp9tNyStrgUjZi7
 
 -- Dumped from database version 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1)
 -- Dumped by pg_dump version 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1)
@@ -169,6 +169,40 @@ ALTER TABLE dw.etl_runs ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
 
 
 --
+-- Name: fact_activity_anomaly; Type: TABLE; Schema: dw; Owner: -
+--
+
+CREATE TABLE dw.fact_activity_anomaly (
+    date_key date NOT NULL,
+    cow_id integer NOT NULL,
+    score real NOT NULL,
+    is_anomaly boolean NOT NULL,
+    reasons jsonb NOT NULL
+);
+
+
+--
+-- Name: TABLE fact_activity_anomaly; Type: COMMENT; Schema: dw; Owner: -
+--
+
+COMMENT ON TABLE dw.fact_activity_anomaly IS 'Complete days of each cow compared with its own history; only days with enough history';
+
+
+--
+-- Name: COLUMN fact_activity_anomaly.score; Type: COMMENT; Schema: dw; Owner: -
+--
+
+COMMENT ON COLUMN dw.fact_activity_anomaly.score IS 'Isolation Forest: higher is more unusual';
+
+
+--
+-- Name: COLUMN fact_activity_anomaly.reasons; Type: COMMENT; Schema: dw; Owner: -
+--
+
+COMMENT ON COLUMN dw.fact_activity_anomaly.reasons IS '[{feature, direction: high|low, z}] of the measures that deviate';
+
+
+--
 -- Name: fact_battery_daily; Type: TABLE; Schema: dw; Owner: -
 --
 
@@ -205,6 +239,34 @@ COMMENT ON COLUMN dw.fact_battery_daily.voltage_dawn_change IS 'Against the prev
 --
 
 COMMENT ON COLUMN dw.fact_battery_daily.percent IS 'Estimate from the dawn voltage (median of the day without it) with the discharge curve of the backend';
+
+
+--
+-- Name: fact_behavior_daily; Type: TABLE; Schema: dw; Owner: -
+--
+
+CREATE TABLE dw.fact_behavior_daily (
+    date_key date NOT NULL,
+    cow_id integer NOT NULL,
+    resting_min real NOT NULL,
+    grazing_min real NOT NULL,
+    walking_min real NOT NULL,
+    observed_min real NOT NULL
+);
+
+
+--
+-- Name: TABLE fact_behavior_daily; Type: COMMENT; Schema: dw; Owner: -
+--
+
+COMMENT ON TABLE dw.fact_behavior_daily IS 'Minutes of each behavior per cow and farm day, from a hidden Markov model over the steps and turns';
+
+
+--
+-- Name: COLUMN fact_behavior_daily.observed_min; Type: COMMENT; Schema: dw; Owner: -
+--
+
+COMMENT ON COLUMN dw.fact_behavior_daily.observed_min IS 'Minutes with a known track (gaps over 2 h are not observed)';
 
 
 --
@@ -345,6 +407,33 @@ CREATE TABLE dw.fact_zone_visit (
 
 ALTER TABLE dw.fact_zone_visit ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME dw.fact_zone_visit_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: ml_runs; Type: TABLE; Schema: dw; Owner: -
+--
+
+CREATE TABLE dw.ml_runs (
+    id integer NOT NULL,
+    started_at timestamp with time zone NOT NULL,
+    finished_at timestamp with time zone NOT NULL,
+    stats jsonb,
+    error character varying
+);
+
+
+--
+-- Name: ml_runs_id_seq; Type: SEQUENCE; Schema: dw; Owner: -
+--
+
+ALTER TABLE dw.ml_runs ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME dw.ml_runs_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -1516,11 +1605,27 @@ ALTER TABLE ONLY dw.etl_runs
 
 
 --
+-- Name: fact_activity_anomaly fact_activity_anomaly_pkey; Type: CONSTRAINT; Schema: dw; Owner: -
+--
+
+ALTER TABLE ONLY dw.fact_activity_anomaly
+    ADD CONSTRAINT fact_activity_anomaly_pkey PRIMARY KEY (date_key, cow_id);
+
+
+--
 -- Name: fact_battery_daily fact_battery_daily_pkey; Type: CONSTRAINT; Schema: dw; Owner: -
 --
 
 ALTER TABLE ONLY dw.fact_battery_daily
     ADD CONSTRAINT fact_battery_daily_pkey PRIMARY KEY (date_key, collar_id);
+
+
+--
+-- Name: fact_behavior_daily fact_behavior_daily_pkey; Type: CONSTRAINT; Schema: dw; Owner: -
+--
+
+ALTER TABLE ONLY dw.fact_behavior_daily
+    ADD CONSTRAINT fact_behavior_daily_pkey PRIMARY KEY (date_key, cow_id);
 
 
 --
@@ -1569,6 +1674,14 @@ ALTER TABLE ONLY dw.fact_zone_ndvi
 
 ALTER TABLE ONLY dw.fact_zone_visit
     ADD CONSTRAINT fact_zone_visit_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ml_runs ml_runs_pkey; Type: CONSTRAINT; Schema: dw; Owner: -
+--
+
+ALTER TABLE ONLY dw.ml_runs
+    ADD CONSTRAINT ml_runs_pkey PRIMARY KEY (id);
 
 
 --
@@ -2502,5 +2615,5 @@ ALTER TABLE ONLY public.zones
 -- PostgreSQL database dump complete
 --
 
-\unrestrict i3fwkFh3o7aV3PrFil2YTOqpd3nFOkULVX0k91fvhB0EgPcaz4gOnfsT8zBwgwJ
+\unrestrict 4RtDTmd1DXIAllB6H0JpWNHX9d5B7xHVkbgsWfiRSejJB7uEBp9tNyStrgUjZi7
 

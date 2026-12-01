@@ -12,6 +12,8 @@ import {
   zoneEvents, zoneStateOf, FIELD_EVENTS, EXCLUSION_EVENTS, INITIAL_ZONE_STATE,
 } from './zoneEvents.util';
 import firmwareRepository from '../devices/firmware.repository';
+import commandRepository from '../devices/command.repository';
+import { isBoardVersion, DEFAULT_BOARD_VERSION } from '../devices/board.constants';
 
 import logger from '../../shared/utils/logger';
 import haversine, { bearing } from '../../shared/utils/positionHelper';
@@ -93,28 +95,45 @@ async function processZoneEvents(position, status, prevPosition, state, tx) {
   })), tx);
 }
 
-// The collar reports its firmware (boot, ota): keep collars.firmwareCode/firmwareVersion in sync
-async function syncFirmware(collar, fw, state, tx) {
-  const current = state.firmware.get(collar.id) ?? collar.firmwareCode;
+// The collar reports its firmware code (boot, ota) and its board (boot, firmware with boards):
+// keep collars.firmwareCode/boardVersion/firmwareVersion in sync. What isn't reported is kept.
+// The version is the one of the uploaded firmware of that code for the board of the collar.
+async function syncFirmware(collar, { fw, board }, state, tx) {
+  const current = state.firmware.get(collar.id) ?? {
+    code: collar.firmwareCode,
+    board: collar.boardVersion,
+  };
 
-  if (!Number.isInteger(fw) || fw <= 0 || fw === current) {
+  const code = Number.isInteger(fw) && fw > 0 ? fw : current.code;
+  const boardVersion = isBoardVersion(board) ? board : current.board;
+
+  if (code === current.code && boardVersion === current.board) {
     return null;
   }
 
-  const firmware = await firmwareRepository.findByCode(fw, tx);
+  const firmware = code
+    ? await firmwareRepository.findByCode(code, boardVersion ?? DEFAULT_BOARD_VERSION, tx)
+    : null;
   const version = firmware?.version ?? null;
 
   await collarRepository.update(collar.id, {
-    firmwareCode: fw,
+    firmwareCode: code,
+    boardVersion,
     firmwareVersion: version,
     updatedAt: new Date(),
   }, tx);
 
-  state.firmware.set(collar.id, fw);
+  state.firmware.set(collar.id, { code, board: boardVersion });
+
+  if (code === current.code) {
+    return null;
+  }
 
   return {
     eventTypeId: EVENT_TYPES.FIRMWARE_CHANGED,
-    metadata: { from: current, to: fw, version },
+    metadata: {
+      from: current.code, to: code, version, boardVersion,
+    },
   };
 }
 
@@ -138,9 +157,9 @@ async function processEvents(raw, collar, state, tx) {
     case MESSAGE_TYPES.BOOT:
       found.push({
         eventTypeId: EVENT_TYPES.BOOT,
-        metadata: { resetReason: data.resetReason, fw: data.fw },
+        metadata: { resetReason: data.resetReason, fw: data.fw, boardVersion: data.boardVersion },
       });
-      found.push(await syncFirmware(collar, data.fw, state, tx));
+      found.push(await syncFirmware(collar, { fw: data.fw, board: data.boardVersion }, state, tx));
       break;
 
     case MESSAGE_TYPES.DIAG:
@@ -156,7 +175,12 @@ async function processEvents(raw, collar, state, tx) {
 
     case MESSAGE_TYPES.OTA:
       found.push({ eventTypeId: EVENT_TYPES.OTA_RESULT, metadata: data });
-      found.push(await syncFirmware(collar, data.fw, state, tx));
+      found.push(await syncFirmware(collar, { fw: data.fw }, state, tx));
+
+      // Shown in the OTA command that asked for it
+      if (Number.isInteger(data.otaResult)) {
+        await commandRepository.setOtaResult(collar.id, data.otaResult, raw.recordedAt, tx);
+      }
       break;
 
     case MESSAGE_TYPES.JOIN:

@@ -5,7 +5,7 @@ import gatewayAuth from './gatewayAuth.middleware';
 import authenticateUser from '../identity/authenticateUser.middleware';
 import validate from '../../shared/middleware/validate.middleware';
 import { commandResultsBody } from '../devices/command.validator';
-import { firmwareCodeParams } from '../devices/firmware.validator';
+import { firmwareCodeParams, firmwareDownloadQuery } from '../devices/firmware.validator';
 import rawRfMessageValidator, { rawRfMessageListQuery } from './rawRfMessage.validator';
 
 const rfRouter = Router();
@@ -23,7 +23,7 @@ rfRouter
   .get(
     '/firmwares/:code',
     gatewayAuth,
-    validate({ params: firmwareCodeParams }),
+    validate({ params: firmwareCodeParams, query: firmwareDownloadQuery }),
     rawRfMessageController.getFirmware,
   );
 
