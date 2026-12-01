@@ -8,15 +8,18 @@ const rawRfMessageValidator = z.looseObject({
   // 0 when the collar has no code yet (join) or the frame couldn't be decoded
   collarId: z.number().int().nonnegative(),
 
+  // Missing (or null) in messages without a position: boot, diag, a position without fix...
   latitude: z.number()
     .finite()
     .min(-90)
-    .max(90),
+    .max(90)
+    .nullish(),
 
   longitude: z.number()
     .finite()
     .min(-180)
-    .max(180),
+    .max(180)
+    .nullish(),
 
   // Without NTP the gateway doesn't send it: use the reception time
   recordedAt: z.iso.datetime()
@@ -24,22 +27,23 @@ const rawRfMessageValidator = z.looseObject({
     .default(() => new Date()),
 
   // Missing in gateways before message types (position only)
-  type: z.string().max(16).optional(),
-  integrity: z.string().max(16).optional(),
-  raw: z.string().regex(/^[0-9a-fA-F]*$/).max(128).optional(),
+  type: z.string().max(16).nullish(),
+  integrity: z.string().max(16).nullish(),
+  raw: z.string().regex(/^[0-9a-fA-F]*$/).max(128).nullish(),
   seq: z.number().int().nonnegative().max(32767)
-    .optional(),
+    .nullish(),
 
-  speed: z.number().finite().optional(),
-  altitude: z.number().finite().optional(),
-  satellitesCount: z.number().int().nonnegative().optional(),
+  // null when the collar or the gateway has no value for it
+  speed: z.number().finite().nullish(),
+  altitude: z.number().finite().nullish(),
+  satellitesCount: z.number().int().nonnegative().nullish(),
 
-  hdop: z.number().finite().nonnegative().optional(),
-  rssi: z.number().finite().optional(),
-  snr: z.number().finite().optional(),
-  voltage: z.number().finite().optional(),
+  hdop: z.number().finite().nonnegative().nullish(),
+  rssi: z.number().finite().nullish(),
+  snr: z.number().finite().nullish(),
+  voltage: z.number().finite().nullish(),
 
-  crc: z.string().optional(),
+  crc: z.string().nullish(),
 });
 
 export default rawRfMessageValidator;

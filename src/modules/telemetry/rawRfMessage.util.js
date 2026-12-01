@@ -73,6 +73,11 @@ export function computeSignalStrength(rssi, snr) {
 
 // Location checks done on reception. Returns the invalid reason.
 export function checkLocation(latitude, longitude) {
+  // The message came without a position (the collar has no fix)
+  if (latitude == null || longitude == null) {
+    return INVALID_REASONS.OUT_OF_RANGE;
+  }
+
   // The collar GPS has no valid fix.
   if (latitude === 0 && longitude === 0) {
     return INVALID_REASONS.GPS_UNINITIALIZED;

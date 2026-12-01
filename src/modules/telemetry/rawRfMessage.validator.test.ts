@@ -27,6 +27,23 @@ describe('rawRfMessageValidator', () => {
     expect(parsed).toMatchObject({ mac: 'aabbcc001122' });
   });
 
+  it('takes the messages without a position: boot, diag or a position without fix', () => {
+    const diag = { collarId: 12, type: 'diag', integrity: 'ok' };
+
+    expect(rawRfMessageValidator.safeParse(diag).success).toBe(true);
+    expect(rawRfMessageValidator.safeParse({
+      ...message, type: 'boot', latitude: null, longitude: null,
+    }).success).toBe(true);
+  });
+
+  it('takes null in the fields the gateway has no value for', () => {
+    const parsed = rawRfMessageValidator.safeParse({
+      ...message, hdop: null, voltage: null, rssi: null, snr: null, seq: null, raw: null,
+    });
+
+    expect(parsed.success).toBe(true);
+  });
+
   it.each([
     ['a negative collar', { collarId: -1 }],
     ['a collar that is not an integer', { collarId: 1.5 }],

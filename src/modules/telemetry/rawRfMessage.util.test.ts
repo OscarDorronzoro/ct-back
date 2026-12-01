@@ -84,6 +84,13 @@ describe('buildRawRfMessage', () => {
     expect(boot.location).toBeNull();
   });
 
+  it('stores a position that came without coordinates as one without a fix', () => {
+    const noFix = buildRawRfMessage({ ...position, latitude: null, longitude: undefined }, 3);
+
+    expect(noFix.invalidReasonId).toBe(INVALID_REASONS.OUT_OF_RANGE);
+    expect(noFix.location).toBeNull();
+  });
+
   it('keeps the other simple fields in data, with the mac normalized', () => {
     const row = buildRawRfMessage({
       ...position, type: 'join', mac: 'AA:BB:CC:00:11:22', fw: 7, nested: { a: 1 },

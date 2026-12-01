@@ -136,6 +136,35 @@ describe('reception', () => {
   });
 });
 
+describe('messages without a position', () => {
+  it('takes boot, diag and a position without fix, without coordinates, and processes them', async () => {
+    const noPosition = { latitude: null, longitude: null, hdop: null };
+    // The diag doesn't even bring the keys
+    const diag = {
+      collarId: COLLAR_CODE, type: 'diag', integrity: 'ok', recordedAt: setup.at(1), gpsLink: 0,
+    };
+
+    await receive(
+      message(0, { type: 'boot', fw: 3, ...noPosition }),
+      diag,
+      message(2, noPosition),
+    );
+    await process();
+
+    const reasons = await query<{ type: string; invalid_reason_id: number; processed: boolean }>(
+      'SELECT type, invalid_reason_id, processed_at IS NOT NULL AS processed FROM raw_rf_messages ORDER BY id',
+    );
+    expect(reasons).toEqual([
+      { type: 'boot', invalid_reason_id: INVALID_REASONS.OK, processed: true },
+      { type: 'diag', invalid_reason_id: INVALID_REASONS.OK, processed: true },
+      { type: 'pos', invalid_reason_id: INVALID_REASONS.OUT_OF_RANGE, processed: true },
+    ]);
+    expect((await events([EVENT_TYPES.BOOT, EVENT_TYPES.DIAG])).map((e) => e.event_type_id))
+      .toEqual([EVENT_TYPES.BOOT, EVENT_TYPES.DIAG]);
+    expect(await query('SELECT id FROM positions')).toEqual([]);
+  });
+});
+
 describe('processing of positions', () => {
   it('stores the position with its cow and the smallest zone that contains it', async () => {
     await receive(message(0, IN_FIELD), message(3, IN_EXCLUSION), message(6, OUTSIDE));
