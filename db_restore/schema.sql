@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 4RtDTmd1DXIAllB6H0JpWNHX9d5B7xHVkbgsWfiRSejJB7uEBp9tNyStrgUjZi7
+\restrict c3hZt4EkKxYPEtHPXedeQZpidvCM2KsWSefcSUeHzcVQRkeVxz5p7TRIQ0ZxaH1
 
 -- Dumped from database version 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1)
 -- Dumped by pg_dump version 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1)
@@ -566,11 +566,20 @@ CREATE TABLE public.collars (
     mac character varying(12),
     params jsonb,
     firmware_code smallint,
+    board_version smallint,
+    CONSTRAINT collars_board_version_check CHECK (((board_version >= 1) AND (board_version <= 15))),
     CONSTRAINT collars_code_check CHECK (((code >= 1) AND (code <= 255))),
     CONSTRAINT collars_firmware_code_check CHECK (((firmware_code >= 1) AND (firmware_code <= 255))),
     CONSTRAINT collars_firmware_version_check CHECK (((firmware_version)::text ~ '^\d+\.\d+\.\d+$'::text)),
     CONSTRAINT collars_mac_check CHECK (((mac)::text ~ '^[0-9a-f]{12}$'::text))
 );
+
+
+--
+-- Name: COLUMN collars.board_version; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.collars.board_version IS 'Board reported on boot; null = not reported yet (prototype)';
 
 
 --
@@ -601,6 +610,8 @@ CREATE TABLE public.command_targets (
     deliveries smallint DEFAULT 0 NOT NULL,
     delivered_at timestamp with time zone,
     completed_at timestamp with time zone,
+    ota_result smallint,
+    ota_result_at timestamp with time zone,
     CONSTRAINT command_targets_done_check CHECK ((((status)::text = 'done'::text) = (result IS NOT NULL))),
     CONSTRAINT command_targets_result_check CHECK (((result)::text = ANY ((ARRAY['ok'::character varying, 'duplicate'::character varying, 'badParams'::character varying, 'unsupported'::character varying, 'noAnswer'::character varying, 'canceled'::character varying])::text[]))),
     CONSTRAINT command_targets_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'delivered'::character varying, 'done'::character varying])::text[])))
@@ -887,14 +898,17 @@ CREATE TABLE public.firmwares (
     id integer NOT NULL,
     code smallint NOT NULL,
     version character varying(20) NOT NULL,
-    filename character varying NOT NULL,
-    size integer NOT NULL,
-    md5 character(32) NOT NULL,
-    sha256 character(64) NOT NULL,
+    filename character varying,
+    size integer,
+    md5 character(32),
+    sha256 character(64),
     notes text,
     created_by integer,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     deleted_at timestamp with time zone,
+    board_version smallint NOT NULL,
+    CONSTRAINT firmwares_binary_check CHECK ((((filename IS NULL) = (size IS NULL)) AND ((filename IS NULL) = (md5 IS NULL)) AND ((filename IS NULL) = (sha256 IS NULL)))),
+    CONSTRAINT firmwares_board_version_check CHECK (((board_version >= 1) AND (board_version <= 15))),
     CONSTRAINT firmwares_code_check CHECK (((code >= 1) AND (code <= 255))),
     CONSTRAINT firmwares_version_check CHECK (((version)::text ~ '^\d+\.\d+\.\d+$'::text))
 );
@@ -2137,14 +2151,14 @@ CREATE UNIQUE INDEX collars_mac_active_key ON public.collars USING btree (mac) W
 -- Name: firmwares_code_key; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX firmwares_code_key ON public.firmwares USING btree (code);
+CREATE UNIQUE INDEX firmwares_code_key ON public.firmwares USING btree (code, board_version);
 
 
 --
 -- Name: firmwares_version_key; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX firmwares_version_key ON public.firmwares USING btree (version);
+CREATE UNIQUE INDEX firmwares_version_key ON public.firmwares USING btree (version, board_version);
 
 
 --
@@ -2615,5 +2629,5 @@ ALTER TABLE ONLY public.zones
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 4RtDTmd1DXIAllB6H0JpWNHX9d5B7xHVkbgsWfiRSejJB7uEBp9tNyStrgUjZi7
+\unrestrict c3hZt4EkKxYPEtHPXedeQZpidvCM2KsWSefcSUeHzcVQRkeVxz5p7TRIQ0ZxaH1
 
