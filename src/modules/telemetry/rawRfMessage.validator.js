@@ -1,12 +1,13 @@
 import { z } from 'zod';
 
 import { dateRangeQuery } from '../../shared/validation/common';
+import { INTEGRITY } from './rf.constants';
 
 // Message sent by the gateway (POST /api/rf). Fields specific to each message type
 // (ackCmd, gpsChars, mac, otaTarget, ...) are accepted as extra keys and stored in `data`.
-const rawRfMessageValidator = z.looseObject({
+const fields = {
   // 0 when the collar has no code yet (join) or the frame couldn't be decoded
-  collarId: z.number().int().nonnegative(),
+  collarId: z.number().int().nonnegative().max(255),
 
   // Missing (or null) in messages without a position: boot, diag, a position without fix...
   latitude: z.number()
@@ -44,6 +45,41 @@ const rawRfMessageValidator = z.looseObject({
   voltage: z.number().finite().nullish(),
 
   crc: z.string().nullish(),
+};
+
+const intactMessage = z.looseObject(fields);
+
+// A frame the gateway marked as damaged (its CRC failed) decodes into any value: one out of range
+// doesn't reject the message. The invalid fields are dropped, and the message is stored as a
+// corrupted frame (kept for the signal: rssi, snr...). Without a valid collar, the collar is 0.
+const damagedMessage = z.looseObject({
+  ...Object.fromEntries(Object.entries(fields).map(([name, schema]) => [
+    name,
+    schema.catch(undefined),
+  ])),
+  collarId: fields.collarId.catch(0),
+  recordedAt: fields.recordedAt.catch(() => new Date()),
+  integrity: z.literal(INTEGRITY.BAD),
+});
+
+// An intact frame must be valid: a field out of range is a bug of the gateway (400, naming the
+// field)
+const rawRfMessageValidator = z.unknown().transform((body, ctx) => {
+  const intact = intactMessage.safeParse(body);
+
+  if (intact.success) {
+    return intact.data;
+  }
+
+  if (body?.integrity === INTEGRITY.BAD) {
+    return damagedMessage.parse(body);
+  }
+
+  intact.error.issues.forEach((issue) => ctx.addIssue({
+    code: 'custom', path: issue.path, message: issue.message,
+  }));
+
+  return z.NEVER;
 });
 
 export default rawRfMessageValidator;

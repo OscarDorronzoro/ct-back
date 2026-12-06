@@ -44,9 +44,28 @@ describe('rawRfMessageValidator', () => {
     expect(parsed.success).toBe(true);
   });
 
+  it('takes a damaged frame with values out of range, dropping them', () => {
+    const parsed = rawRfMessageValidator.parse({
+      ...message, integrity: 'bad', collarId: 900, latitude: 512.7, seq: 99999, crc: false, rssi: -81,
+    });
+
+    expect(parsed).toMatchObject({ integrity: 'bad', collarId: 0, rssi: -81 });
+    expect(parsed.latitude).toBeUndefined();
+    expect(parsed.seq).toBeUndefined();
+    expect(parsed.crc).toBeUndefined();
+  });
+
+  it('names the invalid field of an intact frame', () => {
+    const result = rawRfMessageValidator.safeParse({ ...message, latitude: 512.7 });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0].path).toEqual(['latitude']);
+  });
+
   it.each([
     ['a negative collar', { collarId: -1 }],
     ['a collar that is not an integer', { collarId: 1.5 }],
+    ['a collar code over 255', { collarId: 256 }],
     ['a latitude out of range', { latitude: -91 }],
     ['a longitude that is not a number', { longitude: 'west' }],
     ['a date that is not ISO', { recordedAt: '24/10/2026' }],

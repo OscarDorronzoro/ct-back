@@ -133,6 +133,26 @@ describe('reception', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('VALIDATION_ERROR');
+    expect(res.body.issues[0].path).toBe('body.latitude');
+  });
+
+  it('takes a damaged frame (CRC failed) whatever it decoded into, as a corrupted frame', async () => {
+    const res = await setup.gateway.send({
+      ...message(0), integrity: 'bad', latitude: 512.7, seq: 99999, crc: false,
+    });
+
+    expect(res.status).toBe(202);
+    expect(res.body).toMatchObject({
+      status: 'invalid', invalidReasonId: INVALID_REASONS.CORRUPTED_FRAME,
+    });
+
+    await process();
+    const [stored] = await query('SELECT collar_code, location, seq, rssi, processed_at FROM raw_rf_messages');
+    expect(stored).toMatchObject({
+      collar_code: COLLAR_CODE, location: null, seq: null, rssi: -80,
+    });
+    expect(stored.processed_at).not.toBeNull();
+    expect(await query('SELECT id FROM positions')).toEqual([]);
   });
 });
 

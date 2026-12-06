@@ -1264,6 +1264,9 @@ Formato de cada comando según `type`:
 
 #### Errores
 400 Bad Request: `VALIDATION_ERROR`, con el campo que falla en `issues`. El mensaje no se guarda.
+Un marco dañado (`integrity: "bad"`, falló su CRC) nunca da 400: se descartan los campos inválidos
+(un `collarId` inválido pasa a 0) y se guarda con el motivo `CORRUPTED_FRAME`, para el análisis de
+la señal.
 401 Unauthorized
 
 ### POST /api/rf/commands/results
