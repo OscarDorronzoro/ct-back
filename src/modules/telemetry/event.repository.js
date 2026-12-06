@@ -16,6 +16,22 @@ const eventRepository = {
     return created;
   },
 
+  // Latest events of a collar, the newest first
+  async findByCollar(collarId, limit, tx = db) {
+    return tx
+      .select({
+        id: events.id,
+        eventTypeId: events.eventTypeId,
+        cowId: events.cowId,
+        occurredAt: events.occurredAt,
+        metadata: events.metadata,
+      })
+      .from(events)
+      .where(eq(events.collarId, collarId))
+      .orderBy(desc(events.occurredAt), desc(events.id))
+      .limit(limit);
+  },
+
   async createMany(eventList, tx = db) {
     if (eventList.length === 0) {
       return [];

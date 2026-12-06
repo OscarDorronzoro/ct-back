@@ -17,7 +17,32 @@ export const EVENT_TYPES = {
   FIELD_RETURN: 13,
   EXCLUSION_ENTER: 14,
   EXCLUSION_EXIT: 15,
+  // Problems reported in the Diag of firmware 4 (DIAG_PROBLEMS)
+  RADIO_RECOVERED: 16,
+  CONFIG_LOST: 17,
+  // Extended message (ext), with its subtype
+  EXT_MESSAGE: 18,
 };
+
+// Name of each event type, as in event_types (GPS_FAILURE -> gpsFailure)
+export const EVENT_TYPE_NAMES = Object.fromEntries(Object.entries(EVENT_TYPES).map(([key, id]) => [
+  id,
+  key.toLowerCase().replace(/_([a-z])/g, (_, letter) => letter.toUpperCase()),
+]));
+
+// Bits of `problems` in the Diag of firmware 4: problems since the previous Diag (bit n = 2^n)
+export const DIAG_PROBLEMS = {
+  GPS_NO_DATA: 1, // bit 0: no data on the UART
+  GPS_INVALID_DATA: 2, // bit 1
+  GPS_NO_FIX: 4, // bit 2: a GPS window with no fix (informational)
+  GPS_TIME_REJECTED: 8, // bit 3 (informational)
+  RADIO_RECONFIGURED: 16, // bit 4
+  CONFIG_LOST: 32, // bit 5: factory values
+};
+
+// Whether the bitmask has any of these bits
+// eslint-disable-next-line no-bitwise -- a bitmask of the collar protocol
+export const hasAnyBit = (mask, bits) => (mask & bits) !== 0;
 
 export const INVALID_REASONS = {
   OK: 0,
@@ -40,6 +65,7 @@ export const MESSAGE_TYPES = {
   ACK: 'ack',
   JOIN: 'join',
   OTA: 'ota',
+  EXT: 'ext',
   UNKNOWN: 'unknown',
 };
 
@@ -47,7 +73,6 @@ export const INTEGRITY = {
   OK: 'ok',
   REPAIRED: 'repaired',
   BAD: 'bad',
-  LEGACY: 'legacy',
   NONE: 'none',
 };
 

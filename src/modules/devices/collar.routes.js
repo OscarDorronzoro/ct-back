@@ -4,7 +4,7 @@ import collarController from './collar.controller';
 
 import authorize from '../identity/authorize.middleware';
 import validate from '../../shared/middleware/validate.middleware';
-import { collarParams, collarBody } from './collar.validator';
+import { collarParams, collarBody, collarEventsQuery } from './collar.validator';
 
 const collarRouter = Router();
 const controller = collarController();
@@ -15,6 +15,11 @@ collarRouter.use(authorize('collars:read'));
 collarRouter
   .get('/', controller.getAll)
   .get('/:collarId', validate({ params: collarParams }), controller.get)
+  .get(
+    '/:collarId/events',
+    validate({ params: collarParams, query: collarEventsQuery }),
+    controller.getEvents,
+  )
   .post('/', authorize('collars:write'), validate({ body: collarBody }), controller.post)
   .put(
     '/:collarId',

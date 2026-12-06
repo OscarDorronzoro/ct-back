@@ -18,7 +18,7 @@ import { isBoardVersion, DEFAULT_BOARD_VERSION } from '../devices/board.constant
 import logger from '../../shared/utils/logger';
 import haversine, { bearing } from '../../shared/utils/positionHelper';
 import {
-  EVENT_TYPES, INVALID_REASONS, MESSAGE_TYPES,
+  EVENT_TYPES, INVALID_REASONS, MESSAGE_TYPES, DIAG_PROBLEMS, hasAnyBit,
 } from './rf.constants';
 import {
   buildRawRfMessage, hasPosition, computeSignalStrength, batteryLevel,
@@ -137,6 +137,36 @@ async function syncFirmware(collar, { fw, board }, state, tx) {
   };
 }
 
+// Events of the problems a Diag reports. Firmware 4 sends a bitmask of the problems since the
+// previous Diag (`problems`, DIAG_PROBLEMS); firmware 3, the state of the GPS link (`gpsLink`).
+// Both arrive while the collars move to firmware 4: told apart by the fields present. The
+// informational problems (no fix, GPS time rejected) are only in the DIAG event.
+function diagProblemEvents(data) {
+  if (Number.isInteger(data.problems)) {
+    const { problems } = data;
+    const detail = {
+      problems, problemDetail: data.problemDetail, problemCount: data.problemCount,
+    };
+
+    return [
+      [DIAG_PROBLEMS.GPS_NO_DATA + DIAG_PROBLEMS.GPS_INVALID_DATA, EVENT_TYPES.GPS_FAILURE],
+      [DIAG_PROBLEMS.RADIO_RECONFIGURED, EVENT_TYPES.RADIO_RECOVERED],
+      [DIAG_PROBLEMS.CONFIG_LOST, EVENT_TYPES.CONFIG_LOST],
+    ]
+      .filter(([bits]) => hasAnyBit(problems, bits))
+      .map(([, eventTypeId]) => ({ eventTypeId, metadata: detail }));
+  }
+
+  if (data.gpsLink) {
+    return [{
+      eventTypeId: EVENT_TYPES.GPS_FAILURE,
+      metadata: { gpsLink: data.gpsLink, gpsChars: data.gpsChars },
+    }];
+  }
+
+  return [];
+}
+
 // Events derived from a message of a known collar
 async function processEvents(raw, collar, state, tx) {
   const data = raw.data ?? {};
@@ -164,13 +194,15 @@ async function processEvents(raw, collar, state, tx) {
 
     case MESSAGE_TYPES.DIAG:
       found.push({ eventTypeId: EVENT_TYPES.DIAG, metadata: data });
+      found.push(...diagProblemEvents(data));
+      break;
 
-      if (data.gpsLink) {
-        found.push({
-          eventTypeId: EVENT_TYPES.GPS_FAILURE,
-          metadata: { gpsLink: data.gpsLink, gpsChars: data.gpsChars },
-        });
-      }
+    // No subtypes defined yet: stored as they come
+    case MESSAGE_TYPES.EXT:
+      found.push({
+        eventTypeId: EVENT_TYPES.EXT_MESSAGE,
+        metadata: { extType: data.extType, extData: data.extData },
+      });
       break;
 
     case MESSAGE_TYPES.OTA:

@@ -9,7 +9,7 @@ import {
 // Recovery needs this margin over batteryLow, so readings around the threshold don't flap
 const BATTERY_HYSTERESIS_MV = 100;
 
-// Voltages outside this range are not battery readings (noise, legacy sleep with the GPS time)
+// Voltages outside this range are not battery readings (noise)
 const MIN_VOLTAGE = 2;
 const MAX_VOLTAGE = 5;
 
@@ -143,7 +143,6 @@ export function buildRawRfMessage(body, gatewayId) {
   }
 
   const isBad = integrity === INTEGRITY.BAD;
-  const isLegacy = integrity === INTEGRITY.LEGACY;
 
   let invalidReasonId = INVALID_REASONS.OK;
   let location = null;
@@ -160,7 +159,6 @@ export function buildRawRfMessage(body, gatewayId) {
   }
 
   const validVoltage = !isBad
-    && !(type === MESSAGE_TYPES.SLEEP && isLegacy)
     && voltage >= MIN_VOLTAGE
     && voltage <= MAX_VOLTAGE;
 
@@ -177,7 +175,7 @@ export function buildRawRfMessage(body, gatewayId) {
     altitude: body.altitude,
     satellitesCount: body.satellitesCount,
     // Only meaningful in positions
-    hdop: (!type || type === MESSAGE_TYPES.POS) && !isBad && !isLegacy ? hdop : null,
+    hdop: (!type || type === MESSAGE_TYPES.POS) && !isBad ? hdop : null,
     voltage: validVoltage ? voltage : null,
     rssi: body.rssi,
     snr: body.snr,

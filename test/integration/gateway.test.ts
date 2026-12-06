@@ -231,6 +231,65 @@ describe('processing of positions', () => {
 });
 
 describe('events of the collar', () => {
+  // A message without a position (diag, ext): only the fields of the collar
+  const noPosition = (minutes: number, values: object) => ({
+    collarId: COLLAR_CODE, integrity: 'ok', recordedAt: setup.at(minutes), ...values,
+  });
+  const types = async () => (await events()).map((e) => e.event_type_id);
+
+  it('records the problems of a firmware 4 Diag, only the ones that need it', async () => {
+    await receive(
+      // GPS without data (bit 0), radio reconfigured (4) and settings lost (5)
+      noPosition(0, {
+        type: 'diag', problems: 0b110001, problemDetail: 0, problemCount: 2, diagReason: 'fault',
+      }),
+      // Only informational: a GPS window without fix (2) and the GPS time rejected (3)
+      noPosition(1, {
+        type: 'diag', problems: 0b1100, problemDetail: 2, problemCount: 1, diagReason: 'summary',
+      }),
+    );
+    await process();
+
+    expect(await types()).toEqual([
+      EVENT_TYPES.DIAG,
+      EVENT_TYPES.GPS_FAILURE,
+      EVENT_TYPES.RADIO_RECOVERED,
+      EVENT_TYPES.CONFIG_LOST,
+      EVENT_TYPES.DIAG,
+    ]);
+  });
+
+  it('keeps reading the GPS link of a firmware 3 Diag', async () => {
+    await receive(noPosition(0, { type: 'diag', gpsLink: 2, gpsChars: 0 }));
+    await process();
+
+    expect(await types()).toEqual([EVENT_TYPES.DIAG, EVENT_TYPES.GPS_FAILURE]);
+  });
+
+  it('takes the extended messages, with their subtype', async () => {
+    await receive(noPosition(0, { type: 'ext', extType: 1, extData: '0a0b0c' }));
+    await process();
+
+    const [stored] = await query<{ invalid_reason_id: number }>('SELECT invalid_reason_id FROM raw_rf_messages');
+    expect(stored.invalid_reason_id).toBe(INVALID_REASONS.OK);
+
+    const res = await setup.admin.get(`/api/collars/${setup.collarId}/events`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([expect.objectContaining({
+      type: 'extMessage', metadata: { extType: 1, extData: '0a0b0c' },
+    })]);
+  });
+
+  it('lists the latest events of a collar, the newest first, with their names', async () => {
+    await receive(noPosition(0, { type: 'boot', fw: 4 }), noPosition(5, { type: 'diag', problems: 0 }));
+    await process();
+
+    const res = await setup.admin.get(`/api/collars/${setup.collarId}/events?limit=2`);
+
+    expect(res.body.map((e: { type: string }) => e.type)).toEqual(['diag', 'firmwareChanged']);
+    expect((await setup.admin.get('/api/collars/999/events')).status).toBe(404);
+  });
+
   it('records the sleep, and the wake with the next message', async () => {
     await receive(message(0, { type: 'sleep', sleepMin: 60 }), message(60));
     await process();

@@ -37,7 +37,7 @@ function rawRfMessageController() {
       const rawRfMessage = await rawRfMessageRepository.create(raw);
 
       // Downlink: commands for the collar that just transmitted. Collars with old firmware
-      // (legacy, or gateway without message types) don't receive commands.
+      // (gateway without message types) or a damaged frame don't receive commands.
       let downlink = { commands: [], cancel: [] };
 
       try {

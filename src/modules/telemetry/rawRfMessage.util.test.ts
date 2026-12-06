@@ -65,12 +65,9 @@ describe('buildRawRfMessage', () => {
     expect(row.hdop).toBeNull();
   });
 
-  it('ignores the voltage of a legacy sleep (it carried the GPS time) and the hdop out of positions', () => {
-    const legacySleep = buildRawRfMessage({ ...position, type: 'sleep', integrity: 'legacy' }, 3);
+  it('ignores the hdop out of positions', () => {
     const diag = buildRawRfMessage({ ...position, type: 'diag' }, 3);
 
-    expect(legacySleep.voltage).toBeNull();
-    expect(legacySleep.hdop).toBeNull();
     expect(diag.hdop).toBeNull();
     expect(diag.voltage).toBe(3.9);
   });

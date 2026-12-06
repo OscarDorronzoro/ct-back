@@ -359,6 +359,22 @@ Devuelve los datos del collar solicitado.
 - 404 Not Found: el collar no existe.
 - 500 Internal Server Error: error al obtener el collar.
 
+### GET /api/collars/:id/events
+
+Últimos eventos del collar (encendidos, diagnósticos, batería, actualizaciones...), del más nuevo al
+más viejo. `?limit=`: 1 a 200, 50 por defecto.
+
+```json
+[
+  {
+    "id": 812, "type": "diag", "cowId": 4, "occurredAt": "2026-12-06T10:00:00.000Z",
+    "metadata": { "problems": 20, "problemDetail": 2, "problemCount": 3, "diagReason": "fault" }
+  }
+]
+```
+
+- 200 OK; 404 Not Found: el collar no existe.
+
 ### POST /api/collars
 
 Registra un nuevo collar.
@@ -1213,8 +1229,8 @@ Autenticación vía api key. Requerida mediante autenticación de gateway.
 - `latitude`, `longitude`: `-1`, `null` o ausentes indican que no hay posición (boot, diag, posición sin fix).
 - Los campos numéricos opcionales (`hdop`, `voltage`, `rssi`, `snr`, `seq`, ...) aceptan `null` cuando no hay valor.
 - `recordedAt`: opcional (sin hora NTP en el gateway se usa la hora de recepción).
-- `type`: `pos`, `sleep`, `boot`, `diag`, `ack`, `join`, `ota` o `unknown`. Sin `type`: gateway anterior a los tipos de mensaje (posición).
-- `integrity`: `ok`, `repaired`, `bad`, `legacy` o `none`.
+- `type`: `pos`, `sleep`, `boot`, `diag`, `ack`, `join`, `ota`, `ext` o `unknown`. Sin `type`: gateway anterior a los tipos de mensaje (posición).
+- `integrity`: `ok`, `repaired`, `bad` o `none`.
 - `raw`, `seq`, `rssi`, `snr`, `voltage`, `hdop`.
 - Campos propios de cada tipo (`sleepMin`, `fw`, `gpsLink`, `ackCmd`, `mac`, `otaResult`, ...): se guardan en `data`.
 
@@ -1224,7 +1240,22 @@ Autenticación vía api key. Requerida mediante autenticación de gateway.
 
 Los mensajes se procesan de forma asíncrona: las posiciones válidas generan `positions` y el resto
 de los tipos generan `events` (sleep, wake, boot, diag, gpsFailure, otaResult, firmwareChanged, join,
-batteryLow, batteryCritical, batteryRecovered).
+batteryLow, batteryCritical, batteryRecovered, radioRecovered, configLost, extMessage).
+
+El `diag` llega en dos formatos mientras los collares pasan al firmware 4, y se distinguen por los
+campos presentes:
+
+- **Firmware 3:** `gpsLink`, `gpsChars`, ... Un `gpsLink` distinto de 0 genera `gpsFailure`.
+- **Firmware 4:** `problems` (máscara: bit n = el problema n ocurrió desde el diag anterior),
+  `problemDetail` (el problema de menor número), `problemCount` (cuántas veces ocurrió) y
+  `diagReason` (`fault`: enviado en el momento por un problema; `summary`: el resumen cada 6 h o la
+  respuesta al comando). Bits 0 y 1 (GPS sin datos o con datos inválidos) generan `gpsFailure`; el
+  bit 4, `radioRecovered` (radio reconfigurada); el bit 5, `configLost` (configuración perdida, el
+  collar volvió a los valores de fábrica). Los bits 2 (ventana GPS sin posición) y 3 (hora del GPS
+  rechazada) solo quedan en el evento `diag`.
+
+Un mensaje `ext` (extendido) trae `extType` (subtipo 0..255) y `extData` (hasta 26 bytes en hex), sin
+posición ni voltaje. Todavía no hay subtipos definidos: genera el evento `extMessage` con los dos.
 
 Un mensaje `join` crea el collar (si su `mac` no existe) y encola el comando `assignCode`.
 

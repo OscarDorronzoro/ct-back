@@ -5,6 +5,12 @@ import { idParams, optionalField } from '../../shared/validation/common';
 
 export const collarParams = idParams('collarId');
 
+// GET /api/collars/:collarId/events: the latest ones
+export const collarEventsQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(200)
+    .default(50),
+});
+
 // Editable fields; empty ones are left as they are
 export const collarBody = z.object({
   // LoRa id

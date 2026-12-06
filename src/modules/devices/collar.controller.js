@@ -1,5 +1,7 @@
 import collarRepository from './collar.repository';
 import collarService from './collar.service';
+import eventRepository from '../telemetry/event.repository';
+import { EVENT_TYPE_NAMES } from '../telemetry/rf.constants';
 
 function collarController() {
   async function get(req, res, next) {
@@ -84,8 +86,32 @@ function collarController() {
     }
   }
 
+  // Latest events of the collar (boot, diag, battery, OTA...), with the name of their type
+  async function getEvents(req, res, next) {
+    try {
+      const { collarId } = req.validated.params;
+      const { limit } = req.validated.query;
+
+      if (!await collarRepository.findById(collarId)) {
+        return res.status(404)
+          .json({ error: 'Collar not found' });
+      }
+
+      const events = await eventRepository.findByCollar(collarId, limit);
+
+      return res.status(200)
+        .json(events.map(({ eventTypeId, ...event }) => ({
+          ...event,
+          type: EVENT_TYPE_NAMES[eventTypeId] ?? String(eventTypeId),
+        })));
+    } catch (err) {
+      return next(err);
+    }
+  }
+
   return {
     get,
+    getEvents,
     getAll,
     post,
     put,
