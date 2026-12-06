@@ -460,6 +460,7 @@ Obtiene las posiciones registradas en un rango de fechas.
 |---|---|---|---|
 | `dateFrom` | fecha ISO | inicio del día | Inclusive. Debe ser anterior a `dateTo`. |
 | `dateTo` | fecha ISO | ahora | Exclusive. |
+| `order` | `asc` / `desc` | `desc` | Por fecha, todos los collares mezclados: `desc` del más nuevo al más viejo, `asc` en el orden en que ocurrieron. |
 
 #### Response
 

@@ -185,6 +185,24 @@ describe('messages without a position', () => {
   });
 });
 
+describe('messages of the gateway', () => {
+  it('lists them by date, the newest first, of every collar mixed', async () => {
+    await receive(
+      message(2),
+      { ...message(0), collarId: 99 },
+      { ...message(1), collarId: 98 },
+    );
+
+    // The messages of the tests are a little in the future
+    const range = `dateFrom=${setup.at(-1)}&dateTo=${setup.at(10)}`;
+    const read = async (order = '') => (await setup.admin.get(`/api/rf?${range}${order}`))
+      .body.map((m: { collarCode: number }) => m.collarCode);
+
+    expect(await read()).toEqual([COLLAR_CODE, 98, 99]);
+    expect(await read('&order=asc')).toEqual([99, 98, COLLAR_CODE]);
+  });
+});
+
 describe('processing of positions', () => {
   it('stores the position with its cow and the smallest zone that contains it', async () => {
     await receive(message(0, IN_FIELD), message(3, IN_EXCLUSION), message(6, OUTSIDE));

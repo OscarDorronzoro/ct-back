@@ -86,5 +86,7 @@ export default rawRfMessageValidator;
 
 const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
 
-// GET /api/rf. Default: the last 3 hours
-export const rawRfMessageListQuery = dateRangeQuery(() => new Date(Date.now() - THREE_HOURS_MS));
+// GET /api/rf. Default: the last 3 hours, the newest first (?order=asc: in the order they happened)
+export const rawRfMessageListQuery = dateRangeQuery(() => new Date(Date.now() - THREE_HOURS_MS), {
+  order: z.enum(['asc', 'desc']).default('desc'),
+});

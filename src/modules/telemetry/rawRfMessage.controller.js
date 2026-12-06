@@ -13,8 +13,9 @@ const MAC_REGEX = /^[0-9a-f]{12}$/;
 function rawRfMessageController() {
   async function get(req, res, next) {
     try {
-      const { dateFrom, dateTo } = req.validated.query;
+      const { dateFrom, dateTo, order } = req.validated.query;
 
+      // By date (the id breaks ties: the reception order), whatever index the database uses
       const rawRfMessages = await rawRfMessageRepository.findAll({
         where: {
           recordedAt: {
@@ -22,6 +23,10 @@ function rawRfMessageController() {
             gte: dateFrom,
           },
         },
+        orderBy: [
+          { field: 'recordedAt', direction: order },
+          { field: 'id', direction: order },
+        ],
       });
 
       return res.json(rawRfMessages);
