@@ -1,4 +1,4 @@
-import { max, inArray } from 'drizzle-orm';
+import { max, inArray, sql } from 'drizzle-orm';
 
 import db from '../../shared/db/drizzle';
 import positions from '../monitoring/position.schema';
@@ -18,13 +18,38 @@ import { isBoardVersion, DEFAULT_BOARD_VERSION } from '../devices/board.constant
 import logger from '../../shared/utils/logger';
 import haversine, { bearing } from '../../shared/utils/positionHelper';
 import {
-  EVENT_TYPES, INVALID_REASONS, MESSAGE_TYPES, DIAG_PROBLEMS, hasAnyBit,
+  EVENT_TYPES, INVALID_REASONS, MESSAGE_TYPES, DIAG_PROBLEMS, INTEGRITY, hasAnyBit,
 } from './rf.constants';
 import {
   buildRawRfMessage, hasPosition, computeSignalStrength, batteryLevel,
 } from './rawRfMessage.util';
 
 const KNOWN_TYPES = Object.values(MESSAGE_TYPES).filter((t) => t !== MESSAGE_TYPES.UNKNOWN);
+
+// The same transmission heard by two gateways: their reception times differ by their clocks and
+// queues (seconds); the collar repeats a sequence number much later than this.
+const DUPLICATE_WINDOW_MS = 30 * 1000;
+// Advisory lock namespace: one lock per collar while checking for a duplicate and storing, so two
+// gateways posting the same message at the same time don't both store it as the original
+const DUPLICATE_LOCK = 0x5246; // 'RF'
+
+// Can be checked against what was already received: an intact frame of a known collar, with its
+// sequence number (gateways before message types don't send it)
+function canBeDuplicate(raw) {
+  return Boolean(raw.collarCode)
+    && raw.seq != null
+    && (raw.integrity === INTEGRITY.OK || raw.integrity === INTEGRITY.REPAIRED);
+}
+
+// A fix the collar marks as not new (fresh: false) is only repeated if it is the last position
+// stored: the collar sends the same coordinates again, unchanged. Otherwise the message with the
+// original fix was lost: it's taken, with the reception time (the real one is unknown, but not
+// far off).
+function isRepeatedFix(raw, prevPosition) {
+  return Boolean(prevPosition?.location && raw.location)
+    && raw.location.latitude === prevPosition.location.latitude
+    && raw.location.longitude === prevPosition.location.longitude;
+}
 
 // Speed and direction need some movement and some time to mean something: below this distance
 // the animal is still (the rest is GPS noise), and below this interval (e.g. the sleep message
@@ -247,6 +272,31 @@ const rawRfMessageService = {
   // Row to store from the body sent by the gateway (rawRfMessage.util)
   buildRawRfMessage,
 
+  // Stores a message sent by a gateway. One already received (the same transmission heard by
+  // another gateway, or a POST sent again) is stored as a duplicate, already processed: it only
+  // adds the signal seen by that gateway.
+  async store(body, gatewayId) {
+    const raw = buildRawRfMessage(body, gatewayId);
+
+    if (!canBeDuplicate(raw)) {
+      return rawRfMessageRepository.create(raw);
+    }
+
+    return db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${DUPLICATE_LOCK}, ${raw.collarCode})`);
+
+      const original = await rawRfMessageRepository.findDuplicate(raw, DUPLICATE_WINDOW_MS, tx);
+
+      return rawRfMessageRepository.create(original
+        ? {
+          ...raw,
+          invalidReasonId: INVALID_REASONS.DUPLICATE_RECEPTION,
+          processedAt: new Date(),
+        }
+        : raw, tx);
+    });
+  },
+
   async processPendingMessages() {
   // logger.debug('processPendingMessages start');
 
@@ -339,7 +389,8 @@ const rawRfMessageService = {
             insertTime += Date.now() - t1;
 
             if (hasPosition(raw.type) && raw.data?.fresh === false
-              && invalid === INVALID_REASONS.OK) {
+              && invalid === INVALID_REASONS.OK
+              && isRepeatedFix(raw, previousPositions[collar.id])) {
               invalid = INVALID_REASONS.REPEATED_POSITION;
             }
           }

@@ -1260,6 +1260,17 @@ posición ni voltaje. Todavía no hay subtipos definidos: genera el evento `extM
 
 Un mensaje `join` crea el collar (si su `mac` no existe) y encola el comando `assignCode`.
 
+**Recepción duplicada:** la misma transmisión recibida por más de un gateway (o reenviada por un
+gateway que no recibió la respuesta) se guarda con el motivo `DUPLICATE_RECEPTION` (24), ya
+procesada: no genera posición ni eventos, solo queda la señal vista por ese gateway. Es duplicado si
+ya hay un mensaje íntegro (`ok` o `repaired`) del mismo collar, con el mismo `type`, `seq` y
+posición (o ninguna), recibido dentro de los 30 s. Sin `seq` no se compara. La respuesta trae
+`status: "invalid"` y los comandos pendientes del collar, como siempre.
+
+**Posición repetida:** un `fresh: false` (el collar no obtuvo un fix nuevo y repite el último) se
+descarta (`REPEATED_POSITION`) solo si coincide con la última posición guardada del collar. Si es
+otra, el mensaje con el fix original se perdió: se toma como posición, con la hora de recepción.
+
 #### Response
 
 ```json

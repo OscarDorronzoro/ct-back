@@ -37,9 +37,8 @@ function rawRfMessageController() {
 
   async function post(req, res, next) {
     try {
-      const raw = rawRfMessageService.buildRawRfMessage(req.validated.body, req.gateway.id);
-
-      const rawRfMessage = await rawRfMessageRepository.create(raw);
+      // A duplicate (heard by another gateway too) is stored already processed
+      const raw = await rawRfMessageService.store(req.validated.body, req.gateway.id);
 
       // Downlink: commands for the collar that just transmitted. Collars with old firmware
       // (gateway without message types) or a damaged frame don't receive commands.
@@ -65,16 +64,16 @@ function rawRfMessageController() {
         // The message is already stored: commands will be delivered on the next one
         logger.error({
           message: 'Failed to get commands for the gateway',
-          rawRfMessage: rawRfMessage.id,
+          rawRfMessage: raw.id,
           error: err,
         });
       }
 
       return res.status(202) // 202 Accepted. The request has been received but not yet acted upon
         .json({
-          rawRfMessage: rawRfMessage.id,
-          status: rawRfMessage.invalidReasonId === 0 ? 'queued' : 'invalid',
-          invalidReasonId: rawRfMessage.invalidReasonId,
+          rawRfMessage: raw.id,
+          status: raw.invalidReasonId === 0 ? 'queued' : 'invalid',
+          invalidReasonId: raw.invalidReasonId,
           commands: downlink.commands,
           cancel: downlink.cancel,
         });

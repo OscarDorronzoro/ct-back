@@ -246,6 +246,105 @@ describe('processing of positions', () => {
     expect(unknown).toBe(INVALID_REASONS.UNKNOWN_COLLAR);
     expect(await query('SELECT id FROM positions')).toHaveLength(1);
   });
+
+  it('takes a repeated fix (fresh: false) whose original message was lost', async () => {
+    await receive(
+      message(0, { seq: 1 }),
+      // The collar repeats its last fix, already received
+      message(5, { seq: 2, fresh: false }),
+      // A new fix the gateway never got (message lost), repeated later
+      message(15, { seq: 4, fresh: false, latitude: -32.98 }),
+    );
+    await process();
+
+    const reasons = await query<{ invalid_reason_id: number }>(
+      'SELECT invalid_reason_id FROM raw_rf_messages ORDER BY id',
+    );
+    expect(reasons.map((r) => r.invalid_reason_id)).toEqual([
+      INVALID_REASONS.OK,
+      INVALID_REASONS.REPEATED_POSITION,
+      INVALID_REASONS.OK,
+    ]);
+    expect(await query('SELECT id FROM positions')).toHaveLength(2);
+  });
+});
+
+describe('two gateways', () => {
+  // The same transmission received by another gateway, with its own clock and signal
+  const heardAgain = (body: object, seconds: number) => ({
+    ...body,
+    recordedAt: new Date(new Date((body as { recordedAt: string }).recordedAt).getTime()
+      + seconds * 1000).toISOString(),
+    rssi: -110,
+  });
+
+  it('stores the second reception of a transmission as a duplicate, without processing it again', async () => {
+    const other = gatewayClient(await createGateway());
+    const pos = message(0, { seq: 7 });
+    // Radio reconfigured (bit 4): a diag event and a radioRecovered one
+    const diag = {
+      collarId: COLLAR_CODE, type: 'diag', integrity: 'ok', recordedAt: setup.at(1), seq: 8,
+      problems: 16, rssi: -80,
+    };
+
+    await receive(pos, diag);
+    const res = await other.send(heardAgain(pos, 1));
+    expect(res.status).toBe(202);
+    expect(res.body).toMatchObject({
+      status: 'invalid', invalidReasonId: INVALID_REASONS.DUPLICATE_RECEPTION,
+    });
+    expect((await other.send(heardAgain(diag, -2))).status).toBe(202);
+    await process();
+
+    const stored = await query<{ invalid_reason_id: number; rssi: number }>(
+      'SELECT invalid_reason_id, rssi FROM raw_rf_messages ORDER BY id',
+    );
+    expect(stored).toEqual([
+      { invalid_reason_id: INVALID_REASONS.OK, rssi: -80 },
+      { invalid_reason_id: INVALID_REASONS.OK, rssi: -80 },
+      { invalid_reason_id: INVALID_REASONS.DUPLICATE_RECEPTION, rssi: -110 },
+      { invalid_reason_id: INVALID_REASONS.DUPLICATE_RECEPTION, rssi: -110 },
+    ]);
+    expect(await query('SELECT id FROM positions')).toHaveLength(1);
+    expect(await events([EVENT_TYPES.DIAG, EVENT_TYPES.RADIO_RECOVERED])).toHaveLength(2);
+  });
+
+  it('keeps apart what is not the same transmission', async () => {
+    const pos = message(0, { seq: 7 });
+
+    await receive(
+      pos,
+      // Out of the 30 s window: the sequence number came around again
+      heardAgain(pos, 31),
+      // Another sequence number, another position, another collar
+      heardAgain({ ...pos, seq: 8 }, 1),
+      heardAgain({ ...pos, latitude: -32.979 }, 1),
+      heardAgain({ ...pos, collarId: 13 }, 1),
+      // A damaged frame, and a message without sequence number (gateway before message types)
+      heardAgain({ ...pos, integrity: 'bad' }, 1),
+    );
+    await receive(message(10), message(10));
+
+    const reasons = await query<{ invalid_reason_id: number }>(
+      'SELECT invalid_reason_id FROM raw_rf_messages ORDER BY id',
+    );
+    expect(reasons.map((r) => r.invalid_reason_id))
+      .not.toContain(INVALID_REASONS.DUPLICATE_RECEPTION);
+  });
+
+  it('stores one original when both gateways post at the same time', async () => {
+    const other = gatewayClient(await createGateway());
+    const pos = message(0, { seq: 7 });
+
+    await Promise.all([setup.gateway.send(pos), other.send(heardAgain(pos, 0))]);
+
+    const reasons = await query<{ invalid_reason_id: number }>(
+      'SELECT invalid_reason_id FROM raw_rf_messages ORDER BY invalid_reason_id',
+    );
+    expect(reasons.map((r) => r.invalid_reason_id)).toEqual([
+      INVALID_REASONS.OK, INVALID_REASONS.DUPLICATE_RECEPTION,
+    ]);
+  });
 });
 
 describe('events of the collar', () => {

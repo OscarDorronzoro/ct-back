@@ -10,6 +10,7 @@ import rawRfMessages from './rawRfMessage.schema';
 import buildConditions from '../../shared/utils/buildConditions';
 import collars from '../devices/collar.schema';
 import cowCollarAssignments from '../livestock/cowCollarAssignment.schema';
+import { INTEGRITY } from './rf.constants';
 
 const rawRfMessageRepository = {
 
@@ -98,6 +99,34 @@ const rawRfMessageRepository = {
       .limit(1);
 
     return result ?? null;
+  },
+
+  // A message already stored from the same transmission: same collar, type, sequence and position
+  // (or none), with an intact frame, received within `windowMs` of this one
+  async findDuplicate(raw, windowMs, tx = db) {
+    const at = new Date(raw.recordedAt).getTime();
+    const { location } = raw;
+    // As geographyPoint writes it
+    const point = location && `SRID=4326;POINT(${location.longitude} ${location.latitude})`;
+
+    const [found] = await tx
+      .select({ id: rawRfMessages.id })
+      .from(rawRfMessages)
+      .where(and(
+        eq(rawRfMessages.collarCode, raw.collarCode),
+        eq(rawRfMessages.seq, raw.seq),
+        raw.type ? eq(rawRfMessages.type, raw.type) : isNull(rawRfMessages.type),
+        inArray(rawRfMessages.integrity, [INTEGRITY.OK, INTEGRITY.REPAIRED]),
+        gte(rawRfMessages.recordedAt, new Date(at - windowMs)),
+        lte(rawRfMessages.recordedAt, new Date(at + windowMs)),
+        point
+          ? sql`ST_Equals(${rawRfMessages.location}::geometry, ST_GeomFromEWKT(${point}))`
+          : isNull(rawRfMessages.location),
+      ))
+      .orderBy(asc(rawRfMessages.id))
+      .limit(1);
+
+    return found ?? null;
   },
 
   async create(rawRfMessage, tx = db) {

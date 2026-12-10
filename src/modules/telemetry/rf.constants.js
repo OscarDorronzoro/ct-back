@@ -54,6 +54,8 @@ export const INVALID_REASONS = {
   CORRUPTED_FRAME: 21,
   REPEATED_POSITION: 22,
   UNKNOWN_TYPE: 23,
+  // The same transmission, already received (by another gateway, or a gateway retrying its POST)
+  DUPLICATE_RECEPTION: 24,
 };
 
 // Message types decoded by the gateway. null = gateway firmware before message types (position)
