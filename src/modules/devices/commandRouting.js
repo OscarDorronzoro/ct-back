@@ -1,12 +1,12 @@
 import { computeSignalStrength } from '../telemetry/rawRfMessage.util';
 
-// A gateway is told to poll this long after hearing a collar with commands, and the server hands
-// them only once the collar's latest reception is older than COMMAND_SETTLE_MS: by then every
-// gateway that heard the transmission has posted it, and the best one can be chosen.
+// A gateway is told to poll this long after hearing a collar with commands. The server chooses the
+// gateway only with the receptions older than COMMAND_SETTLE_MS: by then every gateway that heard
+// that transmission has posted it. Newer ones count from the next poll on.
 export const POLL_AFTER_S = 30;
 export const COMMAND_SETTLE_MS = 20 * 1000;
-// A command handed to a gateway that hasn't heard the collar for this long goes to another one
-export const REASSIGN_AFTER_MS = 30 * 60 * 1000;
+// Receptions of one transmission by several gateways fall within this (their clocks differ)
+export const SAME_TRANSMISSION_MS = 30 * 1000;
 // The signal of each gateway is the average of its receptions of the collar in this window
 export const SIGNAL_WINDOW_MS = 60 * 60 * 1000;
 // The gateway that served the collar last keeps it unless another one is better by this much

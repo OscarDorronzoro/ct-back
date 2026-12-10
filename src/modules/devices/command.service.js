@@ -6,9 +6,9 @@ import zoneRepository from '../monitoring/zone.repository';
 
 import AppError from '../../shared/errors/AppError';
 import { boardOf } from './board.constants';
-import { REQUEUE_RESULTS } from '../telemetry/rf.constants';
+import { REQUEUE_RESULTS, ANSWERED_RESULTS } from '../telemetry/rf.constants';
 import {
-  chooseGateway, POLL_AFTER_S, COMMAND_SETTLE_MS, SIGNAL_WINDOW_MS, REASSIGN_AFTER_MS,
+  chooseGateway, POLL_AFTER_S, COMMAND_SETTLE_MS, SIGNAL_WINDOW_MS,
 } from './commandRouting';
 import { FACTORY_PARAMS } from './collarParams.constants';
 import haversine from '../../shared/utils/positionHelper';
@@ -35,7 +35,7 @@ const REDELIVER_AFTER_MS = 2 * 60 * 60 * 1000;
 function deliveryWindow(now = Date.now()) {
   return {
     redeliverBefore: new Date(now - REDELIVER_AFTER_MS),
-    reassignBefore: new Date(now - REASSIGN_AFTER_MS),
+    settledBefore: new Date(now - COMMAND_SETTLE_MS),
   };
 }
 
@@ -355,28 +355,20 @@ const commandService = {
     const now = Date.now();
     const window = deliveryWindow(now);
     const heardSince = new Date(now - SIGNAL_WINDOW_MS);
-    const settledBefore = new Date(now - COMMAND_SETTLE_MS);
 
     return db.transaction(async (tx) => {
-      const pollable = await commandRepository.findPollable(gateway, {
-        ...window, heardSince, settledBefore,
-      }, tx);
+      const pollable = await commandRepository.findPollable(gateway, { ...window, heardSince }, tx);
 
       const collarIds = [...new Set(pollable.map((t) => t.collarId))];
       const receptions = await commandRepository.findReceptions(
         [...new Set(pollable.map((t) => t.collarCode))],
-        heardSince,
+        { since: heardSince, settledBefore: window.settledBefore },
         tx,
       );
       const lastGateways = await commandRepository.findLastGateways(collarIds, tx);
 
-      // A target delivered to a gateway that stopped hearing the collar goes to another one
-      const lostBy = (target) => {
-        const stillHeard = receptions.some((r) => r.collarCode === target.collarCode
-          && r.gatewayId === target.gatewayId && r.recordedAt >= window.reassignBefore);
-
-        return target.status === 'delivered' && !stillHeard ? target.gatewayId : null;
-      };
+      // A target whose gateway missed the collar goes to another one
+      const lostBy = (target) => (target.holderMissed ? target.gatewayId : null);
 
       const chosen = new Map();
       const servedHere = (target) => {
@@ -435,8 +427,10 @@ const commandService = {
   // results: [{ id, result }] reported by a gateway, validated by commandValidator.
   // Unknown or finished ids are ignored, and so are those handed to another gateway; a repeated id
   // keeps its first result. REQUEUE_RESULTS: the gateway dropped it, pending again (not a result).
-  // A command recalled from this gateway (moved to another one): whatever it reports, it no longer
-  // has it, so it stops getting it in its cancel list.
+  // A command recalled from this gateway (moved to another one): it no longer has it, so it stops
+  // getting it in its cancel list. If it had delivered it before (the collar answered,
+  // ANSWERED_RESULTS), its result counts, and the command is recalled from the new gateway so the
+  // collar doesn't run it twice.
   async reportResults(results, gatewayId) {
     const resultById = new Map();
     results.forEach(({ id, result }) => {
@@ -447,7 +441,14 @@ const commandService = {
 
     return db.transaction(async (tx) => {
       const recalled = await commandRepository.removeRecalls([...resultById.keys()], gatewayId, tx);
-      recalled.forEach((id) => resultById.delete(id));
+      const answeredBefore = new Set();
+      recalled.forEach((id) => {
+        if (ANSWERED_RESULTS.includes(resultById.get(id))) {
+          answeredBefore.add(id);
+        } else {
+          resultById.delete(id);
+        }
+      });
 
       const dropped = [...resultById]
         .filter(([, result]) => REQUEUE_RESULTS.includes(result))
@@ -456,17 +457,35 @@ const commandService = {
 
       const requeued = await commandRepository.requeue(dropped, gatewayId, tx);
 
-      // One update per distinct result
-      const idsByResult = new Map();
+      // One update per distinct result (and whether the gateway must still have it)
+      const groups = new Map();
       resultById.forEach((result, id) => {
-        idsByResult.set(result, [...(idsByResult.get(result) ?? []), id]);
+        const anyGateway = answeredBefore.has(id);
+        const key = `${result}:${anyGateway}`;
+        const group = groups.get(key) ?? { result, anyGateway, ids: [] };
+        group.ids.push(id);
+        groups.set(key, group);
       });
 
       const completedLists = await runInOrder(
-        [...idsByResult],
-        ([result, ids]) => commandRepository.completeTargets(ids, result, tx, { gatewayId }),
+        [...groups.values()],
+        ({ result, anyGateway, ids }) => commandRepository.completeTargets(
+          ids,
+          result,
+          tx,
+          anyGateway ? {} : { gatewayId },
+        ),
       );
-      const completedIds = new Set(completedLists.flat().map((t) => t.id));
+      const completed = completedLists.flat();
+      const completedIds = new Set(completed.map((t) => t.id));
+
+      // Answered through the previous gateway: the one that has it now must drop it
+      await commandRepository.addRecalls(
+        completed
+          .filter((t) => answeredBefore.has(t.id) && t.gatewayId && t.gatewayId !== gatewayId)
+          .map((t) => ({ commandTargetId: t.id, gatewayId: t.gatewayId })),
+        tx,
+      );
 
       // Accepted params changes: merged into each collar's params, in the reported order
       const targets = await commandRepository.findTargetsByIds([...completedIds], tx);

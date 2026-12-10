@@ -122,6 +122,16 @@ describe('poll', () => {
     expect(collarsOf((await poll(esp8266)).commands)).toEqual([12]);
   });
 
+  it('chooses with the settled receptions when the collar has just transmitted again', async () => {
+    await send('diag', 12);
+    await hear(esp8266, 12);
+    await settleReceptions();
+    // A new transmission, its duplicates still on their way: it doesn't hold the commands back
+    await hear(esp8266, 12);
+
+    expect(collarsOf((await esp8266.poll(16)).body.commands)).toEqual([12]);
+  });
+
   it('hands the commands to the gateway that hears the collar best', async () => {
     await heardBy(12, [[esp8266, -10], [gateway32, 5]]);
     await send('diag', 12);
@@ -209,6 +219,20 @@ describe('join', () => {
     expect(res.body.commands).toEqual([expect.objectContaining({ type: 'assignCode', mac: 'a1b2c3d4e5f6' })]);
     expect((await poll(esp8266)).commands).toEqual([]);
   });
+
+  it('sends the code again when the collar joins again, through the gateway that heard it', async () => {
+    const join = () => ({
+      collarId: 0, type: 'join', integrity: 'ok', mac: 'a1b2c3d4e5f6', recordedAt: new Date().toISOString(),
+    });
+    const [handed] = (await esp8266.send(join())).body.commands;
+    await settleReceptions();
+    await query("UPDATE command_targets SET delivered_at = delivered_at - interval '1 minute'");
+
+    const res = await gateway32.send(join());
+
+    expect(res.body.commands).toEqual([expect.objectContaining({ id: handed.id, type: 'assignCode' })]);
+    expect((await esp8266.poll(16)).body.cancel).toEqual([handed.id]);
+  });
 });
 
 describe('OTA', () => {
@@ -259,25 +283,25 @@ describe('commands dropped by the gateway', () => {
 });
 
 describe('commands of a collar the gateway stopped hearing', () => {
-  const espId = async () => (await query<{ id: number }>('SELECT id FROM gateways WHERE NOT supports_ota'))[0].id;
+  // What happened so far, as if it were 10 minutes ago
+  const age = async () => {
+    await query("UPDATE raw_rf_messages SET recorded_at = recorded_at - interval '10 minutes', created_at = created_at - interval '10 minutes'");
+    await query("UPDATE command_targets SET delivered_at = delivered_at - interval '10 minutes'");
+  };
 
-  // The ESP8266 got the command, and half an hour later it no longer hears the collar
-  async function handedAndLost() {
+  // The ESP8266 got the command, and missed the next transmission of the collar
+  async function handedAndMissed() {
     await heardBy(12, [[esp8266, 5], [gateway32, -10]]);
     await send('diag', 12);
     const [handed] = (await poll(esp8266)).commands;
 
-    await query("UPDATE command_targets SET delivered_at = delivered_at - interval '31 minutes'");
-    await query(
-      "UPDATE raw_rf_messages SET recorded_at = recorded_at - interval '40 minutes' WHERE gateway_id = $1",
-      [await espId()],
-    );
+    await age();
+    await heardBy(12, [[gateway32, -10]]);
     return handed;
   }
 
-  it('go to another gateway that hears it, and the first one is told to drop them', async () => {
-    const handed = await handedAndLost();
-    await heardBy(12, [[gateway32, -10]]);
+  it('go to another gateway that heard the collar, and the first one is told to drop them', async () => {
+    const handed = await handedAndMissed();
 
     expect((await poll(gateway32)).commands).toEqual([expect.objectContaining({ id: handed.id })]);
     expect((await hear(esp8266, 13)).cancel).toEqual([handed.id]);
@@ -289,25 +313,46 @@ describe('commands of a collar the gateway stopped hearing', () => {
     expect(await query('SELECT status, result FROM command_targets')).toEqual([{ status: 'delivered', result: null }]);
   });
 
-  it('ignore the result reported by the gateway they were moved from', async () => {
-    const handed = await handedAndLost();
-    await heardBy(12, [[gateway32, -10]]);
+  it('take the answer of the collar through the first gateway, and are dropped from the new one', async () => {
+    const handed = await handedAndMissed();
     await poll(gateway32);
 
-    await esp8266.results([{ id: handed.id, result: 'ok' }]);
-    expect(await query('SELECT status FROM command_targets')).toEqual([{ status: 'delivered' }]);
+    const res = await esp8266.results([{ id: handed.id, result: 'ok' }]);
 
-    await gateway32.results([{ id: handed.id, result: 'ok' }]);
+    expect(res.body).toEqual({ updated: 1, requeued: 0 });
     expect(await query('SELECT status, result FROM command_targets')).toEqual([{ status: 'done', result: 'ok' }]);
+    expect((await gateway32.poll(16)).body.cancel).toEqual([handed.id]);
+    expect((await esp8266.poll(16)).body.cancel).toEqual([]);
   });
 
-  it('stay with the gateway while it still hears the collar', async () => {
+  it('ignore the first gateway when it could not deliver them', async () => {
+    const handed = await handedAndMissed();
+    await poll(gateway32);
+
+    await esp8266.results([{ id: handed.id, result: 'noAnswer' }]);
+
+    expect(await query('SELECT status, gateway_id FROM command_targets'))
+      .toEqual([{ status: 'delivered', gateway_id: expect.any(Number) }]);
+    expect((await esp8266.poll(16)).body.cancel).toEqual([]);
+  });
+
+  it('stay with the gateway while it hears the collar too', async () => {
     await heardBy(12, [[esp8266, 5], [gateway32, -10]]);
     await send('diag', 12);
     await poll(esp8266);
-    await query("UPDATE command_targets SET delivered_at = delivered_at - interval '31 minutes'");
+    await age();
 
     await heardBy(12, [[esp8266, 5], [gateway32, 6]]);
+
+    expect((await poll(gateway32)).commands).toEqual([]);
+  });
+
+  it('stay with the gateway while the collar sleeps (nobody hears it)', async () => {
+    await heardBy(12, [[esp8266, 5], [gateway32, -10]]);
+    await send('diag', 12);
+    await poll(esp8266);
+    await query("UPDATE raw_rf_messages SET recorded_at = recorded_at - interval '50 minutes', created_at = created_at - interval '50 minutes'");
+    await query("UPDATE command_targets SET delivered_at = delivered_at - interval '50 minutes'");
 
     expect((await poll(gateway32)).commands).toEqual([]);
   });

@@ -1354,7 +1354,9 @@ otra, el mensaje con el fix original se perdió: se toma como posición, con la 
   escucharon, para entregarlos por el que mejor escucha al collar (ver el poll). Si el gateway
   pide y no recibe nada, los comandos fueron a otro gateway.
 - `commands`: solo el `assignCode` de un `join`, que va siempre por el gateway que lo escuchó (el
-  collar todavía no tiene código). `id` identifica la entrega, como en el poll.
+  collar todavía no tiene código). `id` identifica la entrega, como en el poll. Si el collar vuelve a
+  hacer `join` (no recibió el código), se entrega de nuevo, por el gateway de ese `join`; si es otro,
+  el anterior lo recibe en `cancel`.
 - `cancel`: ids que este gateway tiene en cola y debe descartar (ver el poll).
 - `queueFree` (en el cuerpo del mensaje, opcional): lugares libres en la cola del gateway; se guarda
   en el gateway.
@@ -1410,12 +1412,15 @@ Responde 200:
     entregó el último comando lo conserva mientras la diferencia sea menor a 10 puntos (de 0 a
     100), para que el collar no salte entre gateways que lo escuchan parecido. Un `ota` va por el
     mejor de los gateways con `supports_ota` (el gateway_32).
-  - **Cuándo:** un collar recién escuchado espera 20 s desde su última recepción, para que lleguen
-    las de los otros gateways. Un collar que no se escuchó en la última hora no recibe comandos
-    hasta que vuelva a transmitir.
-  - **Si el gateway deja de escuchar al collar:** un comando entregado sin resultado, cuyo gateway
-    no escuchó al collar en los últimos 30 minutos, pasa al mejor de los otros gateways que lo
-    escuchan. El anterior lo recibe en `cancel` hasta que informe ese id.
+  - **Cuándo:** solo cuentan las recepciones de hace más de 20 s, cuando ya llegaron las de los
+    otros gateways que escucharon esa transmisión; las más nuevas cuentan desde el próximo poll. Un
+    collar recién escuchado por primera vez en la hora espera esos 20 s. Un collar que no se
+    escuchó en la última hora no recibe comandos hasta que vuelva a transmitir.
+  - **Si el gateway pierde al collar:** un comando entregado sin resultado pasa al mejor de los
+    otros gateways cuando otro gateway escuchó una transmisión del collar posterior a la entrega y
+    el que lo tiene no (ninguna recepción suya desde 30 s antes de esa). Mientras el collar duerme
+    y nadie lo escucha, el comando se queda donde está. El anterior lo recibe en `cancel` hasta que
+    informe ese id.
   - **Cuántos:** hasta llenar `queueFree`. Cada comando ocupa 1 lugar y una zona, 5; una zona que no
     entra deja lugar a los siguientes.
 - `cancel`: ids que este gateway tiene en cola y debe descartar: fueron cancelados o se pasaron a
@@ -1445,7 +1450,10 @@ poll, sin esperar las 2 horas.
 - `collarNotHeard`: dejó de escuchar al collar antes de entregárselo.
 
 Un comando que se pasó a otro gateway (ver el poll) le llega a este en `cancel`. Lo que informe de
-ese id (`canceled`, o el resultado si llegó a entregarlo) solo lo saca de su lista de `cancel`.
+ese id lo saca de su lista de `cancel`. Si el collar llegó a responderle (`ok`, `duplicate`,
+`badParams` o `unsupported`), ese resultado cuenta, y el comando pasa a la lista de `cancel` del
+gateway nuevo, para que el collar no lo ejecute dos veces. Lo demás (`canceled`, `noAnswer`,
+`queueFull`...) se ignora: el comando sigue en el gateway nuevo.
 
 #### Response
 

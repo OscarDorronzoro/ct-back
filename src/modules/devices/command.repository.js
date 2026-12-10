@@ -12,6 +12,7 @@ import collars from './collar.schema';
 import rawRfMessages from '../telemetry/rawRfMessage.schema';
 import gateways from '../telemetry/gateway.schema';
 import commandRecalls from './commandRecall.schema';
+import { SAME_TRANSMISSION_MS } from './commandRouting';
 
 const targetWithCommand = {
   ...getTableColumns(commandTargets),
@@ -19,25 +20,34 @@ const targetWithCommand = {
   payload: commands.payload,
 };
 
+// The gateway that has the target missed a transmission of the collar that another gateway heard
+// after it was handed (only settled receptions: the duplicates of that transmission are in): it
+// can't deliver it, another one may. A collar that sleeps, heard by nobody, stays where it is.
+const holderMissed = (settledBefore) => sql`(
+  ${commandTargets.status} = 'delivered' AND EXISTS (
+    SELECT 1 FROM ${rawRfMessages} r
+    WHERE r.collar_code = (SELECT c.code FROM ${collars} c WHERE c.id = ${commandTargets.collarId})
+      AND r.gateway_id <> ${commandTargets.gatewayId}
+      AND r.recorded_at > ${commandTargets.deliveredAt}
+      AND r.created_at < ${settledBefore}
+      AND NOT EXISTS (
+        SELECT 1 FROM ${rawRfMessages} h
+        WHERE h.collar_code = r.collar_code
+          AND h.gateway_id = ${commandTargets.gatewayId}
+          AND h.recorded_at >= r.recorded_at - ${`${SAME_TRANSMISSION_MS} milliseconds`}::interval
+      )
+  )
+)`;
+
 // Targets to hand to a gateway: never delivered; delivered before `redeliverBefore` without a
-// result (the gateway may have lost its queue); or delivered before `reassignBefore` to a gateway
-// that hasn't heard the collar since then (it can't deliver it: another one may)
-const deliverable = ({ redeliverBefore, reassignBefore }) => or(
+// result (the gateway may have lost its queue); or delivered to a gateway that missed the collar
+const deliverable = ({ redeliverBefore, settledBefore }) => or(
   eq(commandTargets.status, 'pending'),
   and(
     eq(commandTargets.status, 'delivered'),
     lt(commandTargets.deliveredAt, redeliverBefore),
   ),
-  and(
-    eq(commandTargets.status, 'delivered'),
-    lt(commandTargets.deliveredAt, reassignBefore),
-    sql`NOT EXISTS (
-      SELECT 1 FROM ${rawRfMessages} r
-      WHERE r.collar_code = (SELECT c.code FROM ${collars} c WHERE c.id = ${commandTargets.collarId})
-        AND r.gateway_id = ${commandTargets.gatewayId}
-        AND r.recorded_at >= ${reassignBefore}
-    )`,
-  ),
+  holderMissed(settledBefore),
 );
 
 const commandRepository = {
@@ -127,9 +137,10 @@ const commandRepository = {
   },
 
   // Targets of a collar to hand to a gateway (see deliverable), locked so two gateways hearing the
-  // same collar don't take the same targets
+  // same collar don't take the same targets. assignCode: also one handed before `settledBefore`,
+  // since the collar joins again until it gets its code (through this gateway or another one)
   async findDeliverable(collarId, options, tx = db) {
-    const { limit, type } = options;
+    const { limit, type, settledBefore } = options;
 
     return tx
       .select(targetWithCommand)
@@ -139,7 +150,12 @@ const commandRepository = {
         eq(commandTargets.collarId, collarId),
         isNull(commands.canceledAt),
         type ? eq(commands.type, type) : undefined,
-        deliverable(options),
+        type === 'assignCode'
+          ? or(
+            deliverable(options),
+            and(eq(commandTargets.status, 'delivered'), lt(commandTargets.deliveredAt, settledBefore)),
+          )
+          : deliverable(options),
       ))
       .orderBy(asc(commandTargets.id))
       .limit(limit)
@@ -147,14 +163,18 @@ const commandRepository = {
   },
 
   // Targets a gateway may get in a poll, before choosing the gateway of each collar: of collars it
-  // heard since `heardSince`, whose latest reception arrived before `settledBefore` (the other
-  // gateways that heard it have posted it by then). An OTA only for a gateway that supports it.
-  // assignCode is not here: it goes in the response to the join.
+  // heard since `heardSince` (a reception already settled, see findReceptions). An OTA only for a
+  // gateway that supports it. assignCode is not here: it goes in the response to the join.
+  // holderMissed: the gateway that has it missed the collar (it goes to another one).
   async findPollable(gateway, options, tx = db) {
     const { heardSince, settledBefore } = options;
 
     return tx
-      .select({ ...targetWithCommand, collarCode: collars.code })
+      .select({
+        ...targetWithCommand,
+        collarCode: collars.code,
+        holderMissed: holderMissed(settledBefore).mapWith(Boolean),
+      })
       .from(commandTargets)
       .innerJoin(commands, eq(commands.id, commandTargets.commandId))
       .innerJoin(collars, eq(collars.id, commandTargets.collarId))
@@ -167,19 +187,15 @@ const commandRepository = {
         sql`EXISTS (
           SELECT 1 FROM ${rawRfMessages} r
           WHERE r.collar_code = ${collars.code} AND r.gateway_id = ${gateway.id}
-            AND r.recorded_at >= ${heardSince}
-        )`,
-        sql`NOT EXISTS (
-          SELECT 1 FROM ${rawRfMessages} r
-          WHERE r.collar_code = ${collars.code}
-            AND r.recorded_at >= ${heardSince} AND r.created_at >= ${settledBefore}
+            AND r.recorded_at >= ${heardSince} AND r.created_at < ${settledBefore}
         )`,
       ))
       .orderBy(asc(commandTargets.id));
   },
 
-  // Receptions of the collars since `since` (duplicates too), with the signal of each gateway
-  async findReceptions(collarCodes, since, tx = db) {
+  // Receptions of the collars since `since` (duplicates too), with the signal of each gateway.
+  // Only those arrived before `settledBefore`: every gateway that heard them has posted them.
+  async findReceptions(collarCodes, { since, settledBefore }, tx = db) {
     if (collarCodes.length === 0) {
       return [];
     }
@@ -191,13 +207,13 @@ const commandRepository = {
         supportsOta: gateways.supportsOta,
         rssi: rawRfMessages.rssi,
         snr: rawRfMessages.snr,
-        recordedAt: rawRfMessages.recordedAt,
       })
       .from(rawRfMessages)
       .innerJoin(gateways, eq(gateways.id, rawRfMessages.gatewayId))
       .where(and(
         inArray(rawRfMessages.collarCode, collarCodes),
         gte(rawRfMessages.recordedAt, since),
+        lt(rawRfMessages.createdAt, settledBefore),
       ));
   },
 
