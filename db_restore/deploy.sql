@@ -1,14 +1,3 @@
-
--- Collar events of firmware 4 ---------------------------------------------------------------------------------
--- Problems reported in its Diag (radio reconfigured, settings lost) and the extended messages (ext).
-
-INSERT INTO event_types (id, name) OVERRIDING SYSTEM VALUE VALUES
-  (16, 'radioRecovered'),
-  (17, 'configLost'),
-  (18, 'extMessage');
-
-SELECT setval(pg_get_serial_sequence('event_types', 'id'), (SELECT max(id) FROM event_types));
-
 -- Duplicate receptions -----------------------------------------------------------------------------------------
 -- The same transmission heard by more than one gateway (or sent again by a gateway): stored, not processed.
 
@@ -16,3 +5,23 @@ INSERT INTO invalid_reasons (id, description) OVERRIDING SYSTEM VALUE VALUES
   (24, 'Duplicate reception, already received by another gateway');
 
 SELECT setval(pg_get_serial_sequence('invalid_reasons', 'id'), (SELECT max(id) FROM invalid_reasons));
+
+-- Commands for every collar, through the gateway that hears it ----------------------------------------------
+-- Gateways report the free space of their command queue (queueFree), on each message and in a poll when they
+-- have posted nothing for a while. Only some gateways can serve an OTA update (the gateway_32).
+
+ALTER TABLE gateways
+  ADD COLUMN supports_ota boolean NOT NULL DEFAULT false,
+  ADD COLUMN queue_free smallint,
+  ADD COLUMN queue_free_at timestamp with time zone;
+COMMENT ON COLUMN gateways.queue_free IS 'Free frames in its command queue, as last reported';
+
+-- The gateway_32 (id 2 in production) serves the firmware to the collars over WiFi; the ESP8266 (id 1) doesn't
+UPDATE gateways SET supports_ota = true WHERE id = 2;
+
+-- The gateway reports a command it can't run (an OTA in a gateway without it)
+ALTER TABLE command_targets ALTER COLUMN result TYPE character varying(20);
+ALTER TABLE command_targets DROP CONSTRAINT command_targets_result_check;
+ALTER TABLE command_targets ADD CONSTRAINT command_targets_result_check CHECK (result IN (
+  'ok', 'duplicate', 'badParams', 'unsupported', 'noAnswer', 'canceled', 'gatewayUnsupported'
+));

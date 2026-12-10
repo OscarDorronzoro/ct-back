@@ -25,9 +25,13 @@ export async function loggedIn(username: string, roles: string[]) {
   return { user, client };
 }
 
-// A gateway and its API key (only the hash is stored, like in production)
-export async function createGateway() {
+// A gateway and its API key (only the hash is stored, like in production). supportsOta: it serves
+// firmware updates (the gateway_32)
+export async function createGateway({ supportsOta = false } = {}) {
   const apiKey = `gw_test_${crypto.randomUUID()}`;
-  await query('INSERT INTO gateways (description, api_key_hash) VALUES ($1, $2)', ['tests', sha256(apiKey)]);
+  await query(
+    'INSERT INTO gateways (description, api_key_hash, supports_ota) VALUES ($1, $2, $3)',
+    ['tests', sha256(apiKey), supportsOta],
+  );
   return apiKey;
 }

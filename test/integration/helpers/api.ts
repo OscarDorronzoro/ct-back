@@ -69,6 +69,10 @@ export function gatewayClient(apiKey: string) {
     get: (url: string) => request(app)
       .get(url)
       .set('X-API-Key', apiKey),
+    poll: (queueFree: number) => request(app)
+      .post('/api/rf/commands/poll')
+      .set('X-API-Key', apiKey)
+      .send({ queueFree }),
     results: (results: { id: number; result: string }[]) => request(app)
       .post('/api/rf/commands/results')
       .set('X-API-Key', apiKey)

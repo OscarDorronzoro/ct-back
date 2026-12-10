@@ -39,7 +39,7 @@ beforeEach(async () => {
   const logged = await loggedIn('admin', ['admin']);
   admin = logged.client;
   adminId = logged.user.id;
-  gateway = gatewayClient(await createGateway());
+  gateway = gatewayClient(await createGateway({ supportsOta: true }));
 
   await runInOrder([PROTOTYPE, V10C], async (code: number) => {
     collarIds[code] = (await admin.post('/api/collars', { code })).body.collar.id;

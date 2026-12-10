@@ -10,6 +10,7 @@ const gatewayRepository = {
       .select({
         id: gateways.id,
         description: gateways.description,
+        supportsOta: gateways.supportsOta,
       })
       .from(gateways)
       .where(and(
@@ -18,6 +19,13 @@ const gatewayRepository = {
       ));
 
     return gateway ?? null;
+  },
+
+  async setQueueFree(id, queueFree, tx = db) {
+    await tx
+      .update(gateways)
+      .set({ queueFree, queueFreeAt: new Date() })
+      .where(eq(gateways.id, id));
   },
 
 };

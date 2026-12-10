@@ -1285,11 +1285,19 @@ otra, el mensaje con el fix original se perdió: se toma como posición, con la 
 }
 ```
 
-- `commands`: comandos pendientes del collar que transmitió (máximo 4 por respuesta). `id` identifica
-  la entrega al collar y es el que se usa para informar el resultado. Si no llega resultado en 2 horas,
-  el comando se vuelve a entregar: el gateway debe ignorar ids que ya tiene en cola.
+- `commands`: comandos pendientes para que el gateway los encole. `id` identifica la entrega al collar
+  y es el que se usa para informar el resultado. Si no llega resultado en 2 horas, el comando se
+  vuelve a entregar: el gateway debe ignorar ids que ya tiene en cola.
+  - **Con `queueFree`** (lugares libres en la cola del gateway, en el cuerpo del mensaje): los
+    comandos de todos los collares que atiende ese gateway, primero los del collar que transmitió,
+    hasta llenar la cola. Cada comando ocupa 1 lugar y una zona, 5. Un collar lo atiende el gateway
+    de su última recepción que no sea un duplicado (el que la recibió primero).
+  - **Sin `queueFree`** (gateways anteriores): solo los del collar que transmitió, hasta 4.
+  - Un `ota` solo va a un gateway que puede servir el firmware (`supports_ota`, el gateway_32): el
+    último de esos que escuchó al collar, aunque esa recepción haya sido un duplicado.
+  - `assignCode` va siempre al gateway del `join`.
 - `cancel`: ids que este gateway tiene en cola y fueron cancelados.
-- Los collares con firmware viejo (`integrity: legacy` o sin `type`) no reciben comandos.
+- Los collares con firmware viejo (sin `type`) o un marco dañado no reciben comandos.
 
 Formato de cada comando según `type`:
 
@@ -1312,6 +1320,18 @@ Un marco dañado (`integrity: "bad"`, falló su CRC) nunca da 400: se descartan 
 la señal.
 401 Unauthorized
 
+### POST /api/rf/commands/poll
+
+Lo envía un gateway que no publicó mensajes en los últimos 10 minutos, para recibir los comandos de
+los collares que atiende. Autenticación con `X-API-Key`.
+
+```json
+{ "queueFree": 12 }
+```
+
+Responde 200 con el mismo formato que `POST /api/rf`: `{ "commands": [...], "cancel": [...] }`,
+con las mismas reglas que con `queueFree`.
+
 ### POST /api/rf/commands/results
 
 Informa el resultado de los comandos entregados al gateway.
@@ -1326,13 +1346,17 @@ Autenticación vía api key. Requerida mediante autenticación de gateway.
 { "results": [{ "id": 41, "result": "ok" }, { "id": 38, "result": "canceled" }] }
 ```
 
-`result`: `ok`, `duplicate`, `badParams`, `unsupported`, `noAnswer` o `canceled`. Los ids desconocidos
-o ya terminados se ignoran.
+`result`: `ok`, `duplicate`, `badParams`, `unsupported`, `noAnswer`, `canceled` o
+`gatewayUnsupported` (el gateway no puede ejecutarlo, por ejemplo un `ota` en un gateway sin OTA).
+Los ids desconocidos o ya terminados se ignoran.
+
+`queueFull`: el gateway descartó el comando porque su cola estaba llena. No es un resultado: el
+comando vuelve a pendiente y se entrega en la próxima respuesta, sin esperar las 2 horas.
 
 #### Response
 
 ```json
-{ "updated": 2 }
+{ "updated": 2, "requeued": 0 }
 ```
 
 #### Status

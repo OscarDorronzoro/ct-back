@@ -9,6 +9,9 @@ import db from '../../shared/db/drizzle';
 import commands from './command.schema';
 import commandTargets from './commandTarget.schema';
 import collars from './collar.schema';
+import { INVALID_REASONS } from '../telemetry/rf.constants';
+
+const { DUPLICATE_RECEPTION } = INVALID_REASONS;
 
 const targetWithCommand = {
   ...getTableColumns(commandTargets),
@@ -127,6 +130,71 @@ const commandRepository = {
       .orderBy(asc(commandTargets.id))
       .limit(limit)
       .for('update', { of: commandTargets, skipLocked: true });
+  },
+
+  // Targets to hand to a gateway, of every collar it serves: each collar is served by the gateway
+  // of its latest reception (not a duplicate: the gateway that got it first). An OTA goes through
+  // the latest gateway able to serve it that heard the collar (a duplicate counts there), and only
+  // to a gateway that supports it. assignCode is not here: it goes to the gateway of the join.
+  // The targets of firstCollarId (the collar that just transmitted) come first.
+  async findDeliverableForGateway(gateway, options, tx = db) {
+    const { redeliverBefore, limit, firstCollarId } = options;
+
+    const servedBy = sql`(
+      SELECT r.gateway_id FROM raw_rf_messages r
+      WHERE r.collar_code = ${collars.code} AND r.invalid_reason_id IS DISTINCT FROM ${DUPLICATE_RECEPTION}
+      ORDER BY r.recorded_at DESC, r.id DESC LIMIT 1
+    )`;
+    const otaServedBy = sql`(
+      SELECT r.gateway_id FROM raw_rf_messages r JOIN gateways g ON g.id = r.gateway_id
+      WHERE r.collar_code = ${collars.code} AND g.supports_ota
+      ORDER BY r.recorded_at DESC, r.id DESC LIMIT 1
+    )`;
+
+    return tx
+      .select(targetWithCommand)
+      .from(commandTargets)
+      .innerJoin(commands, eq(commands.id, commandTargets.commandId))
+      .innerJoin(collars, eq(collars.id, commandTargets.collarId))
+      .where(and(
+        isNull(commands.canceledAt),
+        isNull(collars.deletedAt),
+        ne(commands.type, 'assignCode'),
+        or(
+          eq(commandTargets.status, 'pending'),
+          and(
+            eq(commandTargets.status, 'delivered'),
+            lt(commandTargets.deliveredAt, redeliverBefore),
+          ),
+        ),
+        gateway.supportsOta
+          ? sql`(CASE WHEN ${commands.type} = 'ota' THEN ${otaServedBy} ELSE ${servedBy} END) = ${gateway.id}`
+          : and(ne(commands.type, 'ota'), sql`${servedBy} = ${gateway.id}`),
+      ))
+      .orderBy(
+        sql`${commandTargets.collarId} = ${firstCollarId ?? 0} DESC`,
+        asc(commandTargets.id),
+      )
+      .limit(limit)
+      .for('update', { of: commandTargets, skipLocked: true });
+  },
+
+  // Handed to this gateway, but it dropped them (its queue was full): pending again, to be handed
+  // in its next response instead of waiting for the redelivery
+  async requeue(ids, gatewayId, tx = db) {
+    if (ids.length === 0) {
+      return [];
+    }
+
+    return tx
+      .update(commandTargets)
+      .set({ status: 'pending', gatewayId: null, deliveredAt: null })
+      .where(and(
+        inArray(commandTargets.id, ids),
+        eq(commandTargets.status, 'delivered'),
+        eq(commandTargets.gatewayId, gatewayId),
+      ))
+      .returning();
   },
 
   async markDelivered(ids, gatewayId, tx = db) {

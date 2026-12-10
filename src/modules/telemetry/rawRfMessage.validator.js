@@ -45,6 +45,11 @@ const fields = {
   voltage: z.number().finite().nullish(),
 
   crc: z.string().nullish(),
+
+  // Of the gateway, not of the message: free frames in its command queue (gateways before it don't
+  // send it)
+  queueFree: z.number().int().min(0).max(255)
+    .nullish(),
 };
 
 const intactMessage = z.looseObject(fields);

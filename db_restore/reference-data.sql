@@ -1,4 +1,4 @@
--- Reference data of v1.1.0: what a new database needs besides schema.sql (the dump is schema only).
+-- Reference data of v1.4.0: what a new database needs besides schema.sql (the dump is schema only).
 -- New database: schema.sql, then this file, then deploy.sql (which adds the rows of later versions).
 
 INSERT INTO event_types (id, name) OVERRIDING SYSTEM VALUE VALUES
@@ -16,7 +16,10 @@ INSERT INTO event_types (id, name) OVERRIDING SYSTEM VALUE VALUES
   (12, 'fieldExit'),
   (13, 'fieldReturn'),
   (14, 'exclusionEnter'),
-  (15, 'exclusionExit');
+  (15, 'exclusionExit'),
+  (16, 'radioRecovered'),
+  (17, 'configLost'),
+  (18, 'extMessage');
 
 INSERT INTO zone_types (id, name) OVERRIDING SYSTEM VALUE VALUES
   (1, 'general'),

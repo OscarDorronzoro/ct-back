@@ -7,7 +7,7 @@ const commandTargets = pgTable('command_targets', {
   commandId: integer('command_id').notNull(),
   collarId: integer('collar_id').notNull(),
   status: varchar({ length: 10 }).notNull().default('pending'),
-  result: varchar({ length: 12 }),
+  result: varchar({ length: 20 }),
   gatewayId: integer('gateway_id'),
   deliveries: smallint().notNull().default(0),
   deliveredAt: timestamp('delivered_at', { withTimezone: true, mode: 'date' }),

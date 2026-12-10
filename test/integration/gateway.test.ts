@@ -283,8 +283,13 @@ describe('two gateways', () => {
     const pos = message(0, { seq: 7 });
     // Radio reconfigured (bit 4): a diag event and a radioRecovered one
     const diag = {
-      collarId: COLLAR_CODE, type: 'diag', integrity: 'ok', recordedAt: setup.at(1), seq: 8,
-      problems: 16, rssi: -80,
+      collarId: COLLAR_CODE,
+      type: 'diag',
+      integrity: 'ok',
+      recordedAt: setup.at(1),
+      seq: 8,
+      problems: 16,
+      rssi: -80,
     };
 
     await receive(pos, diag);

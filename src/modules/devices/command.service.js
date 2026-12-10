@@ -6,6 +6,7 @@ import zoneRepository from '../monitoring/zone.repository';
 
 import AppError from '../../shared/errors/AppError';
 import { boardOf } from './board.constants';
+import { QUEUE_FULL } from '../telemetry/rf.constants';
 import { FACTORY_PARAMS } from './collarParams.constants';
 import haversine from '../../shared/utils/positionHelper';
 import runInOrder from '../../shared/utils/runInOrder';
@@ -18,8 +19,12 @@ const ZONE_MAX_POINTS = 16;
 // The collar stores vertices as offsets from the first one
 const ZONE_MAX_RADIUS_M = 36000;
 
-// The gateway queue holds 16 frames in total (a zone takes 5)
+// Gateways that don't report the free space of their queue (queueFree) get only the commands of the
+// collar that transmitted, up to this many: their queue holds 16 frames (a zone takes 5)
 const MAX_COMMANDS_PER_RESPONSE = 4;
+// Frames of the gateway queue each command takes
+const ZONE_FRAMES = 5;
+const framesOf = (target) => (target.type === 'zone' ? ZONE_FRAMES : 1);
 // The gateway retries for up to ~1 h (10 collar transmissions). Without a result after this,
 // the gateway probably lost its queue (reboot): deliver again, it ignores ids already queued.
 const REDELIVER_AFTER_MS = 2 * 60 * 60 * 1000;
@@ -286,41 +291,74 @@ const commandService = {
     });
   },
 
-  // Downlink for the response to POST /api/rf.
-  // commands: pending commands of the collar that just transmitted.
-  // cancel: ids queued in this gateway whose command was canceled.
-  async getForGateway(collar, gatewayId, options = {}) {
+  // Downlink for a gateway: in the response to POST /api/rf, or to its poll.
+  // collar: the one that just transmitted (null in a poll). gateway: { id, supportsOta }.
+  // queueFree: free frames in its queue. Reported: the commands of every collar it serves fill it
+  // (those of `collar` first). Not reported (gateways before it): the commands of `collar` only.
+  // type: only commands of this type for `collar` (assignCode, after a join).
+  // commands: what to queue; cancel: ids queued in this gateway whose command was canceled.
+  async getForGateway(collar, gateway, options = {}) {
+    const { type, queueFree } = options;
+    const redeliverBefore = new Date(Date.now() - REDELIVER_AFTER_MS);
+
     return db.transaction(async (tx) => {
-      let gatewayCommands = [];
+      let candidates;
 
-      if (collar) {
-        const targets = await commandRepository.findDeliverable(collar.id, {
-          redeliverBefore: new Date(Date.now() - REDELIVER_AFTER_MS),
-          limit: MAX_COMMANDS_PER_RESPONSE,
-          type: options.type,
+      if (queueFree === undefined || queueFree === null || type) {
+        candidates = collar
+          ? await commandRepository.findDeliverable(collar.id, {
+            redeliverBefore, limit: MAX_COMMANDS_PER_RESPONSE, type,
+          }, tx)
+          : [];
+        // An OTA waits for a gateway that can serve it
+        if (!gateway.supportsOta) {
+          candidates = candidates.filter((t) => t.type !== 'ota');
+        }
+      } else {
+        candidates = await commandRepository.findDeliverableForGateway(gateway, {
+          redeliverBefore, limit: queueFree, firstCollarId: collar?.id,
         }, tx);
-
-        // An OTA without a firmware for the board of the collar (its board changed after the
-        // command was created) is not sent: the collar would refuse the binary anyway
-        const canSend = (t) => t.type !== 'ota' || Boolean(otaFirmwareFor(t.payload, collar));
-        const deliverable = targets.filter(canSend);
-        const unsupported = targets.filter((t) => !canSend(t));
-
-        await commandRepository.completeTargets(unsupported.map((t) => t.id), 'unsupported', tx);
-        await commandRepository.markDelivered(deliverable.map((t) => t.id), gatewayId, tx);
-
-        gatewayCommands = deliverable.map((target) => toGatewayCommand(target, collar));
       }
 
-      const cancel = await commandRepository.findToCancel(gatewayId, tx);
+      // What fits in the queue, in order (a zone that doesn't fit leaves room for smaller ones)
+      let free = queueFree ?? Infinity;
+      const targets = candidates.filter((target) => {
+        if (framesOf(target) > free) {
+          return false;
+        }
+        free -= framesOf(target);
+        return true;
+      });
 
-      return { commands: gatewayCommands, cancel };
+      const collarList = await collarRepository.findByIds(
+        [...new Set(targets.map((t) => t.collarId))],
+        tx,
+      );
+      const collarById = new Map(collarList.map((c) => [c.id, c]));
+
+      // An OTA without a firmware for the board of the collar (its board changed after the
+      // command was created) is not sent: the collar would refuse the binary anyway
+      const canSend = (t) => t.type !== 'ota'
+        || Boolean(otaFirmwareFor(t.payload, collarById.get(t.collarId)));
+      const deliverable = targets.filter(canSend);
+      const unsupported = targets.filter((t) => !canSend(t));
+
+      await commandRepository.completeTargets(unsupported.map((t) => t.id), 'unsupported', tx);
+      await commandRepository.markDelivered(deliverable.map((t) => t.id), gateway.id, tx);
+
+      const cancel = await commandRepository.findToCancel(gateway.id, tx);
+
+      return {
+        commands: deliverable.map((t) => toGatewayCommand(t, collarById.get(t.collarId))),
+        cancel,
+      };
     });
   },
 
   // results: [{ id, result }] reported by a gateway, validated by commandValidator.
-  // Unknown or finished ids are ignored; a repeated id keeps its first result.
-  async reportResults(results) {
+  // Unknown or finished ids are ignored; a repeated id keeps its first result. queueFull: the
+  // gateway dropped it (its queue was full): pending again, not a result.
+  async reportResults(results, gatewayId) {
     const resultById = new Map();
     results.forEach(({ id, result }) => {
       if (!resultById.has(id)) {
@@ -328,7 +366,12 @@ const commandService = {
       }
     });
 
+    const dropped = [...resultById].filter(([, result]) => result === QUEUE_FULL).map(([id]) => id);
+    dropped.forEach((id) => resultById.delete(id));
+
     return db.transaction(async (tx) => {
+      const requeued = await commandRepository.requeue(dropped, gatewayId, tx);
+
       // One update per distinct result
       const idsByResult = new Map();
       resultById.forEach((result, id) => {
@@ -369,7 +412,7 @@ const commandService = {
         collarRepository.update(collarId, { params, updatedAt: new Date() }, tx)
       ));
 
-      return { updated: completedIds.size };
+      return { updated: completedIds.size, requeued: requeued.length };
     });
   },
 

@@ -13,10 +13,11 @@ const BATTERY_HYSTERESIS_MV = 100;
 const MIN_VOLTAGE = 2;
 const MAX_VOLTAGE = 5;
 
-// Fields stored in their own columns. Any other field sent by the gateway goes to `data`.
+// Fields stored in their own columns, and the state of the gateway (queueFree), not stored with the
+// message. Any other field sent by the gateway goes to `data`.
 const COLUMN_FIELDS = [
   'collarId', 'latitude', 'longitude', 'recordedAt', 'type', 'integrity', 'raw', 'seq',
-  'speed', 'altitude', 'satellitesCount', 'hdop', 'rssi', 'snr', 'voltage', 'crc',
+  'speed', 'altitude', 'satellitesCount', 'hdop', 'rssi', 'snr', 'voltage', 'crc', 'queueFree',
 ];
 
 export function hasPosition(type) {

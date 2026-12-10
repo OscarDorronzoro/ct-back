@@ -84,7 +84,14 @@ export const COMMAND_TYPES = [
 ];
 
 // Results reported by the gateway for each command target
-export const COMMAND_RESULTS = ['ok', 'duplicate', 'badParams', 'unsupported', 'noAnswer', 'canceled'];
+// gatewayUnsupported: the gateway can't run it (an OTA in a gateway without it)
+export const COMMAND_RESULTS = [
+  'ok', 'duplicate', 'badParams', 'unsupported', 'noAnswer', 'canceled', 'gatewayUnsupported',
+];
+
+// Reported by a gateway that dropped a command because its queue was full: it goes back to pending,
+// to be handed again in the next response (not a result)
+export const QUEUE_FULL = 'queueFull';
 
 // Zone slots in the collar
 export const ZONE_SLOTS = 4;
