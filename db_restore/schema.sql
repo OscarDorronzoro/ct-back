@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict c3hZt4EkKxYPEtHPXedeQZpidvCM2KsWSefcSUeHzcVQRkeVxz5p7TRIQ0ZxaH1
+\restrict WWWKgCEZ8AqBvfIRMNgow9mIctF35kU0N6j8lubW49MDEEMzBrLkfgWElMOAUSP
 
--- Dumped from database version 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1)
--- Dumped by pg_dump version 18.6 (Ubuntu 18.6-0ubuntu0.26.04.1)
+-- Dumped from database version 18.7 (Ubuntu 18.7-0ubuntu0.26.04.1)
+-- Dumped by pg_dump version 18.7 (Ubuntu 18.7-0ubuntu0.26.04.1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -597,6 +597,24 @@ ALTER TABLE public.collars ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
 
 
 --
+-- Name: command_recalls; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.command_recalls (
+    command_target_id bigint NOT NULL,
+    gateway_id integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE command_recalls; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.command_recalls IS 'Commands a gateway must drop from its queue: they were moved to another gateway';
+
+
+--
 -- Name: command_targets; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -605,7 +623,7 @@ CREATE TABLE public.command_targets (
     command_id integer NOT NULL,
     collar_id integer NOT NULL,
     status character varying(10) DEFAULT 'pending'::character varying NOT NULL,
-    result character varying(12),
+    result character varying(20),
     gateway_id integer,
     deliveries smallint DEFAULT 0 NOT NULL,
     delivered_at timestamp with time zone,
@@ -613,7 +631,7 @@ CREATE TABLE public.command_targets (
     ota_result smallint,
     ota_result_at timestamp with time zone,
     CONSTRAINT command_targets_done_check CHECK ((((status)::text = 'done'::text) = (result IS NOT NULL))),
-    CONSTRAINT command_targets_result_check CHECK (((result)::text = ANY ((ARRAY['ok'::character varying, 'duplicate'::character varying, 'badParams'::character varying, 'unsupported'::character varying, 'noAnswer'::character varying, 'canceled'::character varying])::text[]))),
+    CONSTRAINT command_targets_result_check CHECK (((result)::text = ANY ((ARRAY['ok'::character varying, 'duplicate'::character varying, 'badParams'::character varying, 'unsupported'::character varying, 'noAnswer'::character varying, 'canceled'::character varying, 'gatewayUnsupported'::character varying])::text[]))),
     CONSTRAINT command_targets_status_check CHECK (((status)::text = ANY ((ARRAY['pending'::character varying, 'delivered'::character varying, 'done'::character varying])::text[])))
 );
 
@@ -937,8 +955,18 @@ CREATE TABLE public.gateways (
     description character varying,
     api_key_hash character varying(64) NOT NULL,
     revoked_at timestamp with time zone,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    supports_ota boolean DEFAULT false NOT NULL,
+    queue_free smallint,
+    queue_free_at timestamp with time zone
 );
+
+
+--
+-- Name: COLUMN gateways.queue_free; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.gateways.queue_free IS 'Free frames in its command queue, as last reported';
 
 
 --
@@ -1763,6 +1791,14 @@ ALTER TABLE ONLY public.collars
 
 
 --
+-- Name: command_recalls command_recalls_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.command_recalls
+    ADD CONSTRAINT command_recalls_pkey PRIMARY KEY (command_target_id, gateway_id);
+
+
+--
 -- Name: command_targets command_targets_command_collar_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2306,6 +2342,22 @@ ALTER TABLE ONLY public.castrations
 
 
 --
+-- Name: command_recalls command_recalls_command_target_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.command_recalls
+    ADD CONSTRAINT command_recalls_command_target_id_fkey FOREIGN KEY (command_target_id) REFERENCES public.command_targets(id) ON DELETE CASCADE;
+
+
+--
+-- Name: command_recalls command_recalls_gateway_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.command_recalls
+    ADD CONSTRAINT command_recalls_gateway_id_fkey FOREIGN KEY (gateway_id) REFERENCES public.gateways(id);
+
+
+--
 -- Name: command_targets command_targets_collar_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2629,5 +2681,5 @@ ALTER TABLE ONLY public.zones
 -- PostgreSQL database dump complete
 --
 
-\unrestrict c3hZt4EkKxYPEtHPXedeQZpidvCM2KsWSefcSUeHzcVQRkeVxz5p7TRIQ0ZxaH1
+\unrestrict WWWKgCEZ8AqBvfIRMNgow9mIctF35kU0N6j8lubW49MDEEMzBrLkfgWElMOAUSP
 
