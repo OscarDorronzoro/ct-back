@@ -13,6 +13,7 @@ export const PERMISSIONS = Object.freeze([
   'collars:write', // collars and their configuration commands
   'commands:send', // zone commands; other types need more (COMMAND_TYPE_PERMISSIONS)
   'firmware:manage', // firmware files and OTA commands
+  'gateways:manage', // gateways and their API keys
   'users:manage', // users, their roles and sessions
 ]);
 
@@ -28,7 +29,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
   ],
   [ROLES.TECHNICIAN]: [
     'map:read', 'cows:read', 'cows:assignCollar', 'collars:read', 'collars:write',
-    'commands:send', 'firmware:manage',
+    'commands:send', 'firmware:manage', 'gateways:manage',
   ],
   [ROLES.VIEWER]: ['map:read', 'cows:read', 'health:read', 'collars:read'],
 });

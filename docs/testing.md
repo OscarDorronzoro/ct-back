@@ -51,6 +51,7 @@ TypeScript, entorno Node. En `src/`:
 | `modules/monitoring/zone.validator` | Polígonos de zonas: vértice de cierre, mínimo de vértices, coordenadas fuera de rango. |
 | `modules/monitoring/position.validator` | Mapa en vivo: 72 horas por defecto, hasta 30 días. |
 | `modules/telemetry/rawRfMessage.util` | Mensajes del gateway: qué se guarda (valores de relleno a null, trama corrupta, voltaje del sueño legacy, campos extra en `data`, MAC normalizada), control de ubicación, intensidad de señal y nivel de batería con histéresis. |
+| `modules/telemetry/gatewayApiKey.util` | Clave de API de un gateway: aleatoria y larga, guardada como su sha256. |
 | `modules/telemetry/rawRfMessage.validator` | Mensaje del gateway: hora de recepción si no trae reloj, campos de cada tipo, y rechazo de collar, coordenadas, fecha, trama o secuencia inválidos. |
 | `modules/health/health.util` | Fin del retiro de una aplicación (también en tratamientos de varios días) y resumen de la historia: retiro vigente, último peso, refuerzos pendientes y vencidos, sin contar los anulados. |
 | `modules/health/health.validator` | Eventos sanitarios de cada tipo: campos vacíos, refuerzo posterior a la vacunación, revisación con algún dato, condición corporal, fechas futuras; productos. |
@@ -90,6 +91,7 @@ En `test/integration/`:
 | `analytics` | Comportamiento de una vaca con sus anomalías (desvío más fuerte primero, días fuera del período); explorador de anomalías por desvío principal y de comportamiento por vaca. |
 | `firmwares` | Placa y firmware del collar (el código del boot y la versión de su placa, también al subir el firmware después; la placa se conserva si un boot no la informa); firmwares solo documentados; código y versión únicos por placa; subir y quitar el binario (no durante un OTA); descarga del gateway por placa; OTA con el firmware de la placa de cada collar, el último de cada placa, rechazo si a una placa le falta, y el resultado de la instalación en el comando. |
 | `downlink` | Comandos para los gateways: la respuesta a un mensaje pide el poll (`pollAfter`) y trae las cancelaciones; el poll espera que lleguen las recepciones de los otros gateways y entrega cada collar por el gateway que mejor lo escucha (promedio de la última hora, el anterior lo conserva si es parecido); la cola libre (una zona ocupa 5); el `assignCode` en la respuesta al `join`; el OTA solo por un gateway con OTA; comandos descartados por cola llena o por no escuchar al collar (vuelven) o no admitidos por el gateway; el paso a otro gateway cuando el que lo tenía deja de escuchar al collar (cancelación en el anterior, sus resultados se ignoran). |
+| `gatewayManagement` | Alta de gateways con la clave mostrada una sola vez (se guarda el hash, no se lista); edición y revocación (la clave deja de funcionar y vuelve al habilitarlo); clave nueva (la anterior deja de funcionar); 404 y 400; solo con `gateways:manage`. |
 | `breeds` | Alta y listado de razas; nombre repetido al crear y al renombrar (409); renombrar, también con el mismo nombre. |
 
 ## Frontend
@@ -129,6 +131,7 @@ En `src/`:
 | `entities/command/model/command` | Comandos: nombres de los tipos, detalle del OTA (versión o la última de cada placa), estado de cada entrega y resultado de la instalación, cuándo se puede cancelar, resumen de la lista. |
 | `entities/command/model/collarParams` | Parámetros del collar: horas en UTC y locales, y cómo se muestra cada valor. |
 | `entities/firmware-version/model/firmware` | Nombre y tamaño para mostrar del firmware (o sin binario), el último instalable de cada placa y las versiones que tienen todas las placas. |
+| `entities/gateway/model/gateway` | Nombre del gateway (o su id sin descripción) y si está revocado. |
 | `pages/settings/commands/form/model/commandForm` | Formulario de comandos: validación, cuerpo del pedido según el tipo y qué comandos piden confirmación. |
 | `shared/lib/user-agent/userAgent` | Descripción del dispositivo de cada sesión. |
 
@@ -145,6 +148,7 @@ En `src/`:
 | `pages/settings/commands/form/ui/CommandFormPage` | Envío de un comando: tipos según los permisos, parámetros completados, zonas que entran en el collar, versión de firmware (solo las que tienen todas las placas de los collares), confirmación y faltantes. |
 | `pages/settings/commands/detail/ui/CommandDetailPage` | Detalle de un comando: estado por collar y cancelación con confirmación. |
 | `pages/settings/firmwares/form/ui/FirmwareFormPage` | Alta de un firmware con su placa, con o sin binario, y rechazo del backend. |
+| `pages/settings/gateways/form/ui/GatewayFormPage` | Alta de un gateway con la clave mostrada una vez antes de volver a la lista; revocación desmarcando "Habilitado"; clave nueva con confirmación, sin salir del formulario. |
 | `shared/ui/form/FileField` | Elegir un archivo y rechazo de los que superan el límite. |
 | `shared/ui/form/SelectField` | Select accesible: combobox con el nombre de su etiqueta (o `ariaLabel`), la opción elegida como contenido, obligatorio, lista de opciones asociada. |
 | `shared/ui/form/FormField` | Label asociado al input y botón para mostrar la contraseña. |

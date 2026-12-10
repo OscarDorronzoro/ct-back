@@ -1,6 +1,6 @@
-import crypto from 'crypto';
 import logger from '../../shared/utils/logger';
 import gatewayRepository from './gateway.repository';
+import { hashApiKey } from './gatewayApiKey.util';
 
 export default async function gatewayAuth(req, res, next) {
   // const ipOri = req.headers['x-forwarded-for'];
@@ -15,11 +15,7 @@ export default async function gatewayAuth(req, res, next) {
   }
 
   try {
-    const apiKeyHash = crypto
-      .createHash('sha256')
-      .update(apiKey)
-      .digest('hex');
-    const gateway = await gatewayRepository.findByApiKeyHash(apiKeyHash);
+    const gateway = await gatewayRepository.findByApiKeyHash(hashApiKey(apiKey));
 
     if (!gateway) {
       logger.warn(`[${ip}] Invalid auth. Gateway not found`);

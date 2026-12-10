@@ -37,6 +37,7 @@ permisos: un usuario tiene la unión de los permisos de sus roles. La matriz est
 | `commands:send` | ✓ | ✓ | | ✓ | |
 | `collars:write`: alta y configuración | ✓ | | | ✓ | |
 | `firmware:manage`: archivos y OTA | ✓ | | | ✓ | |
+| `gateways:manage`: gateways y sus claves | ✓ | | | ✓ | |
 | `users:manage`: usuarios, roles y sesiones | ✓ | | | | |
 
 Roles en la API: `admin`, `manager` (encargado), `veterinarian`, `technician`, `viewer` (consulta).
@@ -1207,6 +1208,67 @@ Revoca todas las sesiones del usuario, salvo la de quien hace el pedido.
 ```json
 { "revoked": 3 }
 ```
+
+## Gateways
+
+Requieren `gateways:manage`. Un gateway publica los mensajes de los collares con su clave de API
+(`X-API-Key`, ver RF). La clave solo se muestra al crear el gateway o al generar una nueva; se guarda
+su hash (sha256), así que no se puede volver a consultar.
+
+Un gateway:
+
+```json
+{
+  "id": 2,
+  "description": "Galpón",
+  "supportsOta": true,
+  "queueFree": 12,
+  "queueFreeAt": "2026-12-10T14:03:00.000Z",
+  "revokedAt": null,
+  "createdAt": "2026-03-01T12:00:00.000Z"
+}
+```
+
+- `supportsOta`: sirve el binario de las actualizaciones de firmware a los collares (el gateway_32).
+- `queueFree`, `queueFreeAt`: lugares libres en su cola de comandos, según su último mensaje o poll.
+- `revokedAt`: revocado desde esa fecha; su clave no funciona (401).
+
+### GET /api/gateways
+
+Los gateways, por id. 200 OK.
+
+### GET /api/gateways/:id
+
+200 OK, o 404 si no existe.
+
+### POST /api/gateways
+
+```json
+{ "description": "Galpón", "supportsOta": false }
+```
+
+`description`: 1 a 100 caracteres. `supportsOta`: opcional, `false` si falta.
+
+Responde 201 con el gateway y su clave, que no se vuelve a mostrar:
+
+```json
+{ "gateway": { "id": 3, "description": "Galpón", "...": "..." }, "apiKey": "ctgw_..." }
+```
+
+### PUT /api/gateways/:id
+
+```json
+{ "description": "Galpón", "supportsOta": true, "active": false }
+```
+
+Todos los campos son obligatorios. `active: false` revoca el gateway (conserva la fecha si ya estaba
+revocado); `true` lo vuelve a habilitar con la misma clave. Responde 200 con `{ "gateway": {...} }`,
+o 404.
+
+### POST /api/gateways/:id/api-key
+
+Genera una clave nueva; la anterior deja de funcionar en ese momento. No cambia si está revocado.
+Responde 200 con `{ "gateway": {...}, "apiKey": "ctgw_..." }`, o 404.
 
 ## RF
 
