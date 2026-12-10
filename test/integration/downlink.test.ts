@@ -62,7 +62,8 @@ async function heardBy(code: number, snrs: [Gateway, number][]) {
   const transmission = {
     collarId: code, type: 'diag', integrity: 'ok', seq: seconds, recordedAt: new Date().toISOString(),
   };
-  await runInOrder(snrs, ([gateway, snr]) => gateway.send({ ...transmission, snr }));
+  await runInOrder(snrs, ([gateway, snr]: [Gateway, number]) => (
+    gateway.send({ ...transmission, snr })));
 }
 
 const send = async (type: string, code: number, fields: object = {}) => {
