@@ -89,9 +89,10 @@ export const COMMAND_RESULTS = [
   'ok', 'duplicate', 'badParams', 'unsupported', 'noAnswer', 'canceled', 'gatewayUnsupported',
 ];
 
-// Reported by a gateway that dropped a command because its queue was full: it goes back to pending,
-// to be handed again in the next response (not a result)
-export const QUEUE_FULL = 'queueFull';
+// Reported by a gateway that dropped a command, not results: the command goes back to pending, to
+// be handed again in a poll. queueFull: its queue was full. collarNotHeard: it stopped hearing the
+// collar before delivering it.
+export const REQUEUE_RESULTS = ['queueFull', 'collarNotHeard'];
 
 // Zone slots in the collar
 export const ZONE_SLOTS = 4;

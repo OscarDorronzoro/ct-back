@@ -6,7 +6,10 @@ import zoneRepository from '../monitoring/zone.repository';
 
 import AppError from '../../shared/errors/AppError';
 import { boardOf } from './board.constants';
-import { QUEUE_FULL } from '../telemetry/rf.constants';
+import { REQUEUE_RESULTS } from '../telemetry/rf.constants';
+import {
+  chooseGateway, POLL_AFTER_S, COMMAND_SETTLE_MS, SIGNAL_WINDOW_MS, REASSIGN_AFTER_MS,
+} from './commandRouting';
 import { FACTORY_PARAMS } from './collarParams.constants';
 import haversine from '../../shared/utils/positionHelper';
 import runInOrder from '../../shared/utils/runInOrder';
@@ -19,15 +22,37 @@ const ZONE_MAX_POINTS = 16;
 // The collar stores vertices as offsets from the first one
 const ZONE_MAX_RADIUS_M = 36000;
 
-// Gateways that don't report the free space of their queue (queueFree) get only the commands of the
-// collar that transmitted, up to this many: their queue holds 16 frames (a zone takes 5)
-const MAX_COMMANDS_PER_RESPONSE = 4;
+// assignCode commands in the response to a join
+const MAX_ASSIGN_CODES = 4;
 // Frames of the gateway queue each command takes
 const ZONE_FRAMES = 5;
 const framesOf = (target) => (target.type === 'zone' ? ZONE_FRAMES : 1);
 // The gateway retries for up to ~1 h (10 collar transmissions). Without a result after this,
 // the gateway probably lost its queue (reboot): deliver again, it ignores ids already queued.
 const REDELIVER_AFTER_MS = 2 * 60 * 60 * 1000;
+
+// When a target is handed again (see commandRepository's deliverable)
+function deliveryWindow(now = Date.now()) {
+  return {
+    redeliverBefore: new Date(now - REDELIVER_AFTER_MS),
+    reassignBefore: new Date(now - REASSIGN_AFTER_MS),
+  };
+}
+
+// The targets go to this gateway. One that another gateway had is recalled from it (it gets it in
+// its cancel list), so the collar doesn't get it twice.
+async function handTo(targets, gateway, tx) {
+  const ids = targets.map((t) => t.id);
+
+  await commandRepository.addRecalls(
+    targets
+      .filter((t) => t.gatewayId && t.gatewayId !== gateway.id)
+      .map((t) => ({ commandTargetId: t.id, gatewayId: t.gatewayId })),
+    tx,
+  );
+  await commandRepository.removeRecalls(ids, gateway.id, tx);
+  await commandRepository.markDelivered(ids, gateway.id, tx);
+}
 
 function invalid(message) {
   return new AppError('INVALID_COMMAND', 400, message);
@@ -291,37 +316,91 @@ const commandService = {
     });
   },
 
-  // Downlink for a gateway: in the response to POST /api/rf, or to its poll.
-  // collar: the one that just transmitted (null in a poll). gateway: { id, supportsOta }.
-  // queueFree: free frames in its queue. Reported: the commands of every collar it serves fill it
-  // (those of `collar` first). Not reported (gateways before it): the commands of `collar` only.
-  // type: only commands of this type for `collar` (assignCode, after a join).
-  // commands: what to queue; cancel: ids queued in this gateway whose command was canceled.
-  async getForGateway(collar, gateway, options = {}) {
-    const { type, queueFree } = options;
-    const redeliverBefore = new Date(Date.now() - REDELIVER_AFTER_MS);
+  // Downlink in the response to POST /api/rf. collar: the one that transmitted (null if unknown or
+  // its frame was damaged); join: it asked for its code. Only the code goes here (the collar is
+  // addressed by mac, through the gateway that heard the join); the other commands are handed in a
+  // poll, once every gateway that heard the collar has posted it: pollAfter tells the gateway when.
+  // cancel: ids queued in this gateway whose command was canceled.
+  async getForMessage(collar, gateway, { join = false } = {}) {
+    const window = deliveryWindow();
 
     return db.transaction(async (tx) => {
-      let candidates;
+      let targets = [];
+      let pollAfter = null;
 
-      if (queueFree === undefined || queueFree === null || type) {
-        candidates = collar
-          ? await commandRepository.findDeliverable(collar.id, {
-            redeliverBefore, limit: MAX_COMMANDS_PER_RESPONSE, type,
-          }, tx)
-          : [];
-        // An OTA waits for a gateway that can serve it
-        if (!gateway.supportsOta) {
-          candidates = candidates.filter((t) => t.type !== 'ota');
-        }
-      } else {
-        candidates = await commandRepository.findDeliverableForGateway(gateway, {
-          redeliverBefore, limit: queueFree, firstCollarId: collar?.id,
+      if (collar && join) {
+        targets = await commandRepository.findDeliverable(collar.id, {
+          ...window, limit: MAX_ASSIGN_CODES, type: 'assignCode',
         }, tx);
+        await handTo(targets, gateway, tx);
+      } else if (collar
+        && await commandRepository.hasPollable(collar.id, gateway, window, tx)) {
+        pollAfter = POLL_AFTER_S;
       }
 
+      return {
+        commands: targets.map((t) => toGatewayCommand(t, collar)),
+        cancel: await commandRepository.findToCancel(gateway.id, tx),
+        pollAfter,
+      };
+    });
+  },
+
+  // Downlink for the poll of a gateway: the commands of the collars it serves, as many as fit in
+  // its queue (queueFree frames). Each collar is served by the gateway that hears it best (the
+  // average signal of its receptions in the last hour), and an OTA by the best one that supports
+  // it; the one that served it last keeps it unless another is clearly better. A gateway not
+  // chosen gets nothing: the commands went to another one.
+  async getForPoll(gateway, { queueFree }) {
+    const now = Date.now();
+    const window = deliveryWindow(now);
+    const heardSince = new Date(now - SIGNAL_WINDOW_MS);
+    const settledBefore = new Date(now - COMMAND_SETTLE_MS);
+
+    return db.transaction(async (tx) => {
+      const pollable = await commandRepository.findPollable(gateway, {
+        ...window, heardSince, settledBefore,
+      }, tx);
+
+      const collarIds = [...new Set(pollable.map((t) => t.collarId))];
+      const receptions = await commandRepository.findReceptions(
+        [...new Set(pollable.map((t) => t.collarCode))],
+        heardSince,
+        tx,
+      );
+      const lastGateways = await commandRepository.findLastGateways(collarIds, tx);
+
+      // A target delivered to a gateway that stopped hearing the collar goes to another one
+      const lostBy = (target) => {
+        const stillHeard = receptions.some((r) => r.collarCode === target.collarCode
+          && r.gatewayId === target.gatewayId && r.recordedAt >= window.reassignBefore);
+
+        return target.status === 'delivered' && !stillHeard ? target.gatewayId : null;
+      };
+
+      const chosen = new Map();
+      const servedHere = (target) => {
+        const ota = target.type === 'ota';
+        const lost = lostBy(target);
+        const key = `${target.collarId}:${ota}:${lost}`;
+
+        if (!chosen.has(key)) {
+          const heard = receptions.filter((r) => r.collarCode === target.collarCode
+            && (!ota || r.supportsOta) && r.gatewayId !== lost);
+          chosen.set(key, chooseGateway(heard, lastGateways.get(target.collarId)));
+        }
+
+        return chosen.get(key) === gateway.id;
+      };
+
+      const candidates = await commandRepository.lockDeliverable(
+        pollable.filter(servedHere).map((t) => t.id),
+        window,
+        tx,
+      );
+
       // What fits in the queue, in order (a zone that doesn't fit leaves room for smaller ones)
-      let free = queueFree ?? Infinity;
+      let free = queueFree;
       const targets = candidates.filter((target) => {
         if (framesOf(target) > free) {
           return false;
@@ -344,20 +423,20 @@ const commandService = {
       const unsupported = targets.filter((t) => !canSend(t));
 
       await commandRepository.completeTargets(unsupported.map((t) => t.id), 'unsupported', tx);
-      await commandRepository.markDelivered(deliverable.map((t) => t.id), gateway.id, tx);
-
-      const cancel = await commandRepository.findToCancel(gateway.id, tx);
+      await handTo(deliverable, gateway, tx);
 
       return {
         commands: deliverable.map((t) => toGatewayCommand(t, collarById.get(t.collarId))),
-        cancel,
+        cancel: await commandRepository.findToCancel(gateway.id, tx),
       };
     });
   },
 
   // results: [{ id, result }] reported by a gateway, validated by commandValidator.
-  // Unknown or finished ids are ignored; a repeated id keeps its first result. queueFull: the
-  // gateway dropped it (its queue was full): pending again, not a result.
+  // Unknown or finished ids are ignored, and so are those handed to another gateway; a repeated id
+  // keeps its first result. REQUEUE_RESULTS: the gateway dropped it, pending again (not a result).
+  // A command recalled from this gateway (moved to another one): whatever it reports, it no longer
+  // has it, so it stops getting it in its cancel list.
   async reportResults(results, gatewayId) {
     const resultById = new Map();
     results.forEach(({ id, result }) => {
@@ -366,10 +445,15 @@ const commandService = {
       }
     });
 
-    const dropped = [...resultById].filter(([, result]) => result === QUEUE_FULL).map(([id]) => id);
-    dropped.forEach((id) => resultById.delete(id));
-
     return db.transaction(async (tx) => {
+      const recalled = await commandRepository.removeRecalls([...resultById.keys()], gatewayId, tx);
+      recalled.forEach((id) => resultById.delete(id));
+
+      const dropped = [...resultById]
+        .filter(([, result]) => REQUEUE_RESULTS.includes(result))
+        .map(([id]) => id);
+      dropped.forEach((id) => resultById.delete(id));
+
       const requeued = await commandRepository.requeue(dropped, gatewayId, tx);
 
       // One update per distinct result
@@ -380,7 +464,7 @@ const commandService = {
 
       const completedLists = await runInOrder(
         [...idsByResult],
-        ([result, ids]) => commandRepository.completeTargets(ids, result, tx),
+        ([result, ids]) => commandRepository.completeTargets(ids, result, tx, { gatewayId }),
       );
       const completedIds = new Set(completedLists.flat().map((t) => t.id));
 

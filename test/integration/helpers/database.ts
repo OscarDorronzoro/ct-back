@@ -31,3 +31,9 @@ export async function query<T extends pg.QueryResultRow = Record<string, unknown
 export function closeDatabase() {
   return admin.end();
 }
+
+// As if the receptions had arrived a minute ago: the server hands the commands of a collar only
+// once every gateway that heard its latest transmission had time to post it
+export async function settleReceptions() {
+  await admin.query("UPDATE raw_rf_messages SET created_at = created_at - interval '1 minute'");
+}

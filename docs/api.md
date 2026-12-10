@@ -1262,10 +1262,11 @@ Un mensaje `join` crea el collar (si su `mac` no existe) y encola el comando `as
 
 **Recepción duplicada:** la misma transmisión recibida por más de un gateway (o reenviada por un
 gateway que no recibió la respuesta) se guarda con el motivo `DUPLICATE_RECEPTION` (24), ya
-procesada: no genera posición ni eventos, solo queda la señal vista por ese gateway. Es duplicado si
-ya hay un mensaje íntegro (`ok` o `repaired`) del mismo collar, con el mismo `type`, `seq` y
-posición (o ninguna), recibido dentro de los 30 s. Sin `seq` no se compara. La respuesta trae
-`status: "invalid"` y los comandos pendientes del collar, como siempre.
+procesada: no genera posición ni eventos, solo queda la señal vista por ese gateway (cuenta para
+elegir el gateway que le entrega los comandos). Es duplicado si ya hay un mensaje íntegro (`ok` o
+`repaired`) del mismo collar, con el mismo `type`, `seq` y posición (o ninguna), recibido dentro de
+los 30 s. Sin `seq` no se compara. La respuesta trae `status: "invalid"` y el `pollAfter` del
+collar, como siempre.
 
 **Posición repetida:** un `fresh: false` (el collar no obtuvo un fix nuevo y repite el último) se
 descarta (`REPEATED_POSITION`) solo si coincide con la última posición guardada del collar. Si es
@@ -1278,25 +1279,23 @@ otra, el mensaje con el fix original se perdió: se toma como posición, con la 
   "rawRfMessage": 123,
   "status": "queued",
   "invalidReasonId": 0,
-  "commands": [
-    { "id": 41, "collar": 5, "type": "params", "params": { "gpsOn": 90 } }
-  ],
-  "cancel": [38]
+  "commands": [],
+  "cancel": [38],
+  "pollAfter": 30
 }
 ```
 
-- `commands`: comandos pendientes para que el gateway los encole. `id` identifica la entrega al collar
-  y es el que se usa para informar el resultado. Si no llega resultado en 2 horas, el comando se
-  vuelve a entregar: el gateway debe ignorar ids que ya tiene en cola.
-  - **Con `queueFree`** (lugares libres en la cola del gateway, en el cuerpo del mensaje): los
-    comandos de todos los collares que atiende ese gateway, primero los del collar que transmitió,
-    hasta llenar la cola. Cada comando ocupa 1 lugar y una zona, 5. Un collar lo atiende el gateway
-    de su última recepción que no sea un duplicado (el que la recibió primero).
-  - **Sin `queueFree`** (gateways anteriores): solo los del collar que transmitió, hasta 4.
-  - Un `ota` solo va a un gateway que puede servir el firmware (`supports_ota`, el gateway_32): el
-    último de esos que escuchó al collar, aunque esa recepción haya sido un duplicado.
-  - `assignCode` va siempre al gateway del `join`.
-- `cancel`: ids que este gateway tiene en cola y fueron cancelados.
+- `pollAfter`: el collar tiene comandos que este gateway podría entregarle; pedirlos con
+  `POST /api/rf/commands/poll` dentro de al menos esos segundos, cuando el gateway esté libre. Es
+  `null` si no hay ninguno (un `ota` solo cuenta para un gateway con `supports_ota`). Los comandos
+  no van en la respuesta: hay que esperar a que publiquen la transmisión todos los gateways que la
+  escucharon, para entregarlos por el que mejor escucha al collar (ver el poll). Si el gateway
+  pide y no recibe nada, los comandos fueron a otro gateway.
+- `commands`: solo el `assignCode` de un `join`, que va siempre por el gateway que lo escuchó (el
+  collar todavía no tiene código). `id` identifica la entrega, como en el poll.
+- `cancel`: ids que este gateway tiene en cola y debe descartar (ver el poll).
+- `queueFree` (en el cuerpo del mensaje, opcional): lugares libres en la cola del gateway; se guarda
+  en el gateway.
 - Los collares con firmware viejo (sin `type`) o un marco dañado no reciben comandos.
 
 Formato de cada comando según `type`:
@@ -1322,15 +1321,43 @@ la señal.
 
 ### POST /api/rf/commands/poll
 
-Lo envía un gateway que no publicó mensajes en los últimos 10 minutos, para recibir los comandos de
-los collares que atiende. Autenticación con `X-API-Key`.
+Un gateway pide los comandos de los collares que atiende: después del `pollAfter` de una respuesta,
+o cuando tenga lugar en su cola. Autenticación con `X-API-Key`.
 
 ```json
 { "queueFree": 12 }
 ```
 
-Responde 200 con el mismo formato que `POST /api/rf`: `{ "commands": [...], "cancel": [...] }`,
-con las mismas reglas que con `queueFree`.
+Responde 200:
+
+```json
+{
+  "commands": [
+    { "id": 41, "collar": 5, "type": "params", "params": { "gpsOn": 90 } }
+  ],
+  "cancel": [38]
+}
+```
+
+- `commands`: comandos para que el gateway los encole y los envíe en la próxima transmisión del
+  collar. `id` identifica la entrega al collar y es el que se usa para informar el resultado. Si no
+  llega resultado en 2 horas, el comando se vuelve a entregar: el gateway debe ignorar ids que ya
+  tiene en cola.
+  - **Qué gateway atiende cada collar:** el que mejor lo escucha, por el promedio de la señal
+    (`snr` y `rssi`) de sus recepciones de la última hora, duplicados incluidos. El gateway que le
+    entregó el último comando lo conserva mientras la diferencia sea menor a 10 puntos (de 0 a
+    100), para que el collar no salte entre gateways que lo escuchan parecido. Un `ota` va por el
+    mejor de los gateways con `supports_ota` (el gateway_32).
+  - **Cuándo:** un collar recién escuchado espera 20 s desde su última recepción, para que lleguen
+    las de los otros gateways. Un collar que no se escuchó en la última hora no recibe comandos
+    hasta que vuelva a transmitir.
+  - **Si el gateway deja de escuchar al collar:** un comando entregado sin resultado, cuyo gateway
+    no escuchó al collar en los últimos 30 minutos, pasa al mejor de los otros gateways que lo
+    escuchan. El anterior lo recibe en `cancel` hasta que informe ese id.
+  - **Cuántos:** hasta llenar `queueFree`. Cada comando ocupa 1 lugar y una zona, 5; una zona que no
+    entra deja lugar a los siguientes.
+- `cancel`: ids que este gateway tiene en cola y debe descartar: fueron cancelados o se pasaron a
+  otro gateway. Informarlos en `POST /api/rf/commands/results` (con `canceled`).
 
 ### POST /api/rf/commands/results
 
@@ -1348,10 +1375,15 @@ Autenticación vía api key. Requerida mediante autenticación de gateway.
 
 `result`: `ok`, `duplicate`, `badParams`, `unsupported`, `noAnswer`, `canceled` o
 `gatewayUnsupported` (el gateway no puede ejecutarlo, por ejemplo un `ota` en un gateway sin OTA).
-Los ids desconocidos o ya terminados se ignoran.
+Los ids desconocidos, ya terminados o que tiene otro gateway se ignoran.
 
-`queueFull`: el gateway descartó el comando porque su cola estaba llena. No es un resultado: el
-comando vuelve a pendiente y se entrega en la próxima respuesta, sin esperar las 2 horas.
+El gateway descartó el comando, no es un resultado: vuelve a pendiente y se entrega en un próximo
+poll, sin esperar las 2 horas.
+- `queueFull`: su cola estaba llena.
+- `collarNotHeard`: dejó de escuchar al collar antes de entregárselo.
+
+Un comando que se pasó a otro gateway (ver el poll) le llega a este en `cancel`. Lo que informe de
+ese id (`canceled`, o el resultado si llegó a entregarlo) solo lo saca de su lista de `cancel`.
 
 #### Response
 

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import COLLAR_PARAMS from './collarParams.constants';
-import { COMMAND_RESULTS, QUEUE_FULL, ZONE_SLOTS } from '../telemetry/rf.constants';
+import { COMMAND_RESULTS, REQUEUE_RESULTS, ZONE_SLOTS } from '../telemetry/rf.constants';
 import {
   id, idParams, optionalField, firmwareVersionSchema,
 } from '../../shared/validation/common';
@@ -59,15 +59,15 @@ export const createCommandBody = z.discriminatedUnion('type', [
 ]);
 
 // Gateway: results of the commands it was handed (id = command target id), or that it dropped
-// because its queue was full
+// (REQUEUE_RESULTS)
 export const commandResultsBody = z.object({
   results: z.array(z.object({
     id: z.number().int().positive(),
-    result: z.enum([...COMMAND_RESULTS, QUEUE_FULL]),
+    result: z.enum([...COMMAND_RESULTS, ...REQUEUE_RESULTS]),
   })),
 });
 
-// Gateway that has posted nothing for a while asks for commands: its free queue frames
+// Gateway asking for commands: its free queue frames
 export const commandPollBody = z.object({
   queueFree: z.number().int().min(0).max(255),
 });

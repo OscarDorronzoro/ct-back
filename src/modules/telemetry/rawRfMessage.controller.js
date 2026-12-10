@@ -41,10 +41,10 @@ function rawRfMessageController() {
       // A duplicate (heard by another gateway too) is stored already processed
       const raw = await rawRfMessageService.store(req.validated.body, req.gateway.id);
 
-      // Downlink: the commands of the collars this gateway serves, those of the collar that just
-      // transmitted first (gateways that don't report queueFree: only those). Collars with old
-      // firmware (gateway without message types) or a damaged frame don't receive commands.
-      let downlink = { commands: [], cancel: [] };
+      // Downlink: the code for a collar that joined, the cancellations, and whether to poll for the
+      // commands of the collar (pollAfter). Collars with old firmware (gateway without message
+      // types) or a damaged frame don't receive commands.
+      let downlink = { commands: [], cancel: [], pollAfter: null };
       const { queueFree } = req.validated.body;
 
       try {
@@ -53,7 +53,7 @@ function rawRfMessageController() {
         }
 
         let collar = null;
-        let onlyType;
+        let join = false;
 
         const canReceive = raw.type
           && (raw.integrity === INTEGRITY.OK || raw.integrity === INTEGRITY.REPAIRED);
@@ -61,14 +61,12 @@ function rawRfMessageController() {
 
         if (canReceive && raw.type === MESSAGE_TYPES.JOIN && MAC_REGEX.test(mac)) {
           collar = await collarService.join(mac);
-          onlyType = 'assignCode';
+          join = true;
         } else if (canReceive && raw.collarCode) {
           collar = await collarRepository.findByCode(raw.collarCode);
         }
 
-        downlink = await commandService.getForGateway(collar, req.gateway, {
-          type: onlyType, queueFree,
-        });
+        downlink = await commandService.getForMessage(collar, req.gateway, { join });
       } catch (err) {
         // The message is already stored: commands will be delivered on the next one
         logger.error({
@@ -85,6 +83,7 @@ function rawRfMessageController() {
           invalidReasonId: raw.invalidReasonId,
           commands: downlink.commands,
           cancel: downlink.cancel,
+          pollAfter: downlink.pollAfter,
         });
     } catch (err) {
       return next(err);
@@ -103,13 +102,14 @@ function rawRfMessageController() {
     }
   }
 
-  // A gateway that has posted nothing for a while asks for the commands of the collars it serves
+  // The gateway asks for the commands of the collars it serves: after the pollAfter of a response,
+  // or whenever it has room in its queue
   async function pollCommands(req, res, next) {
     try {
       const { queueFree } = req.validated.body;
 
       await gatewayRepository.setQueueFree(req.gateway.id, queueFree);
-      const downlink = await commandService.getForGateway(null, req.gateway, { queueFree });
+      const downlink = await commandService.getForPoll(req.gateway, { queueFree });
 
       return res.status(200)
         .json(downlink);

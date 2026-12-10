@@ -8,7 +8,9 @@ import runInOrder from '../../src/shared/utils/runInOrder';
 import rawRfMessageService from '../../src/modules/telemetry/rawRfMessage.service';
 import firmwareService from '../../src/modules/devices/firmware.service';
 import { gatewayClient, type ApiClient } from './helpers/api';
-import { resetDatabase, query, closeDatabase } from './helpers/database';
+import {
+  resetDatabase, query, closeDatabase, settleReceptions,
+} from './helpers/database';
 import { createGateway, loggedIn } from './helpers/fixtures';
 
 afterAll(closeDatabase);
@@ -50,12 +52,17 @@ const message = (code: number, values: object) => ({
   collarId: code, integrity: 'ok', recordedAt: new Date().toISOString(), ...values,
 });
 
-// What a collar sends, processed; returns the commands the gateway got for it
+// What a collar sends, processed
 async function receive(code: number, values: object) {
   const res = await gateway.send(message(code, values));
   expect(res.status).toBe(202);
   await rawRfMessageService.processPendingMessages();
-  return res.body.commands;
+}
+
+// The commands the gateway gets when it polls (after the wait its responses ask for)
+async function poll() {
+  await settleReceptions();
+  return (await gateway.poll(16)).body.commands;
 }
 
 const collar = async (code: number) => (await admin.get(`/api/collars/${collarIds[code]}`)).body;
@@ -165,8 +172,8 @@ describe('OTA command', () => {
 
     expect((await ota('1.6.0')).status).toBe(202);
 
-    const [toPrototype] = await receive(PROTOTYPE, { type: 'pos', latitude: -32.97, longitude: -61.21 });
-    const [toV10c] = await receive(V10C, { type: 'pos', latitude: -32.97, longitude: -61.21 });
+    await receive(PROTOTYPE, { type: 'pos', latitude: -32.97, longitude: -61.21 });
+    const [toPrototype, toV10c] = await poll();
 
     expect(toPrototype).toMatchObject({
       type: 'ota', collar: PROTOTYPE, version: 5, boardVersion: 1,
@@ -206,7 +213,7 @@ describe('OTA command', () => {
       type: 'ota', target: { collarIds: [collarIds[V10C]] }, version: '1.6.0',
     })).body;
 
-    const [delivered] = await receive(V10C, { type: 'pos', latitude: -32.97, longitude: -61.21 });
+    const [delivered] = await poll();
     await gateway.results([{ id: delivered.id, result: 'ok' }]);
     // The binary was for another board: the collar drops it
     await receive(V10C, { type: 'ota', otaResult: 9 });

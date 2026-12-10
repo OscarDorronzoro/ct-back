@@ -1,5 +1,5 @@
 import {
-  eq, ne, and, or, lt, inArray,
+  eq, ne, and, or, lt, gte, inArray,
   isNull, isNotNull,
   asc, desc, sql,
   getTableColumns,
@@ -9,15 +9,36 @@ import db from '../../shared/db/drizzle';
 import commands from './command.schema';
 import commandTargets from './commandTarget.schema';
 import collars from './collar.schema';
-import { INVALID_REASONS } from '../telemetry/rf.constants';
-
-const { DUPLICATE_RECEPTION } = INVALID_REASONS;
+import rawRfMessages from '../telemetry/rawRfMessage.schema';
+import gateways from '../telemetry/gateway.schema';
+import commandRecalls from './commandRecall.schema';
 
 const targetWithCommand = {
   ...getTableColumns(commandTargets),
   type: commands.type,
   payload: commands.payload,
 };
+
+// Targets to hand to a gateway: never delivered; delivered before `redeliverBefore` without a
+// result (the gateway may have lost its queue); or delivered before `reassignBefore` to a gateway
+// that hasn't heard the collar since then (it can't deliver it: another one may)
+const deliverable = ({ redeliverBefore, reassignBefore }) => or(
+  eq(commandTargets.status, 'pending'),
+  and(
+    eq(commandTargets.status, 'delivered'),
+    lt(commandTargets.deliveredAt, redeliverBefore),
+  ),
+  and(
+    eq(commandTargets.status, 'delivered'),
+    lt(commandTargets.deliveredAt, reassignBefore),
+    sql`NOT EXISTS (
+      SELECT 1 FROM ${rawRfMessages} r
+      WHERE r.collar_code = (SELECT c.code FROM ${collars} c WHERE c.id = ${commandTargets.collarId})
+        AND r.gateway_id = ${commandTargets.gatewayId}
+        AND r.recorded_at >= ${reassignBefore}
+    )`,
+  ),
+);
 
 const commandRepository = {
 
@@ -105,11 +126,10 @@ const commandRepository = {
       .where(inArray(commandTargets.id, ids));
   },
 
-  // Targets of a collar to hand to a gateway: never delivered, or delivered before
-  // `redeliverBefore` without a result (the gateway may have lost its queue).
-  // Locked so two gateways hearing the same collar don't take the same targets.
+  // Targets of a collar to hand to a gateway (see deliverable), locked so two gateways hearing the
+  // same collar don't take the same targets
   async findDeliverable(collarId, options, tx = db) {
-    const { redeliverBefore, limit, type } = options;
+    const { limit, type } = options;
 
     return tx
       .select(targetWithCommand)
@@ -119,40 +139,22 @@ const commandRepository = {
         eq(commandTargets.collarId, collarId),
         isNull(commands.canceledAt),
         type ? eq(commands.type, type) : undefined,
-        or(
-          eq(commandTargets.status, 'pending'),
-          and(
-            eq(commandTargets.status, 'delivered'),
-            lt(commandTargets.deliveredAt, redeliverBefore),
-          ),
-        ),
+        deliverable(options),
       ))
       .orderBy(asc(commandTargets.id))
       .limit(limit)
       .for('update', { of: commandTargets, skipLocked: true });
   },
 
-  // Targets to hand to a gateway, of every collar it serves: each collar is served by the gateway
-  // of its latest reception (not a duplicate: the gateway that got it first). An OTA goes through
-  // the latest gateway able to serve it that heard the collar (a duplicate counts there), and only
-  // to a gateway that supports it. assignCode is not here: it goes to the gateway of the join.
-  // The targets of firstCollarId (the collar that just transmitted) come first.
-  async findDeliverableForGateway(gateway, options, tx = db) {
-    const { redeliverBefore, limit, firstCollarId } = options;
-
-    const servedBy = sql`(
-      SELECT r.gateway_id FROM raw_rf_messages r
-      WHERE r.collar_code = ${collars.code} AND r.invalid_reason_id IS DISTINCT FROM ${DUPLICATE_RECEPTION}
-      ORDER BY r.recorded_at DESC, r.id DESC LIMIT 1
-    )`;
-    const otaServedBy = sql`(
-      SELECT r.gateway_id FROM raw_rf_messages r JOIN gateways g ON g.id = r.gateway_id
-      WHERE r.collar_code = ${collars.code} AND g.supports_ota
-      ORDER BY r.recorded_at DESC, r.id DESC LIMIT 1
-    )`;
+  // Targets a gateway may get in a poll, before choosing the gateway of each collar: of collars it
+  // heard since `heardSince`, whose latest reception arrived before `settledBefore` (the other
+  // gateways that heard it have posted it by then). An OTA only for a gateway that supports it.
+  // assignCode is not here: it goes in the response to the join.
+  async findPollable(gateway, options, tx = db) {
+    const { heardSince, settledBefore } = options;
 
     return tx
-      .select(targetWithCommand)
+      .select({ ...targetWithCommand, collarCode: collars.code })
       .from(commandTargets)
       .innerJoin(commands, eq(commands.id, commandTargets.commandId))
       .innerJoin(collars, eq(collars.id, commandTargets.collarId))
@@ -160,23 +162,101 @@ const commandRepository = {
         isNull(commands.canceledAt),
         isNull(collars.deletedAt),
         ne(commands.type, 'assignCode'),
-        or(
-          eq(commandTargets.status, 'pending'),
-          and(
-            eq(commandTargets.status, 'delivered'),
-            lt(commandTargets.deliveredAt, redeliverBefore),
-          ),
-        ),
-        gateway.supportsOta
-          ? sql`(CASE WHEN ${commands.type} = 'ota' THEN ${otaServedBy} ELSE ${servedBy} END) = ${gateway.id}`
-          : and(ne(commands.type, 'ota'), sql`${servedBy} = ${gateway.id}`),
+        gateway.supportsOta ? undefined : ne(commands.type, 'ota'),
+        deliverable(options),
+        sql`EXISTS (
+          SELECT 1 FROM ${rawRfMessages} r
+          WHERE r.collar_code = ${collars.code} AND r.gateway_id = ${gateway.id}
+            AND r.recorded_at >= ${heardSince}
+        )`,
+        sql`NOT EXISTS (
+          SELECT 1 FROM ${rawRfMessages} r
+          WHERE r.collar_code = ${collars.code}
+            AND r.recorded_at >= ${heardSince} AND r.created_at >= ${settledBefore}
+        )`,
       ))
-      .orderBy(
-        sql`${commandTargets.collarId} = ${firstCollarId ?? 0} DESC`,
-        asc(commandTargets.id),
-      )
-      .limit(limit)
+      .orderBy(asc(commandTargets.id));
+  },
+
+  // Receptions of the collars since `since` (duplicates too), with the signal of each gateway
+  async findReceptions(collarCodes, since, tx = db) {
+    if (collarCodes.length === 0) {
+      return [];
+    }
+
+    return tx
+      .select({
+        collarCode: rawRfMessages.collarCode,
+        gatewayId: rawRfMessages.gatewayId,
+        supportsOta: gateways.supportsOta,
+        rssi: rawRfMessages.rssi,
+        snr: rawRfMessages.snr,
+        recordedAt: rawRfMessages.recordedAt,
+      })
+      .from(rawRfMessages)
+      .innerJoin(gateways, eq(gateways.id, rawRfMessages.gatewayId))
+      .where(and(
+        inArray(rawRfMessages.collarCode, collarCodes),
+        gte(rawRfMessages.recordedAt, since),
+      ));
+  },
+
+  // The gateway each collar got its latest command through
+  async findLastGateways(collarIds, tx = db) {
+    if (collarIds.length === 0) {
+      return new Map();
+    }
+
+    const rows = await tx
+      .selectDistinctOn([commandTargets.collarId], {
+        collarId: commandTargets.collarId,
+        gatewayId: commandTargets.gatewayId,
+      })
+      .from(commandTargets)
+      .where(and(
+        inArray(commandTargets.collarId, collarIds),
+        isNotNull(commandTargets.gatewayId),
+      ))
+      .orderBy(commandTargets.collarId, desc(commandTargets.deliveredAt));
+
+    return new Map(rows.map((row) => [row.collarId, row.gatewayId]));
+  },
+
+  // The targets, if still deliverable, locked so two polls don't hand the same ones
+  async lockDeliverable(ids, options, tx = db) {
+    if (ids.length === 0) {
+      return [];
+    }
+
+    return tx
+      .select(targetWithCommand)
+      .from(commandTargets)
+      .innerJoin(commands, eq(commands.id, commandTargets.commandId))
+      .where(and(
+        inArray(commandTargets.id, ids),
+        isNull(commands.canceledAt),
+        deliverable(options),
+      ))
+      .orderBy(asc(commandTargets.id))
       .for('update', { of: commandTargets, skipLocked: true });
+  },
+
+  // Whether the collar has commands this gateway could get in a poll
+  async hasPollable(collarId, gateway, options, tx = db) {
+    const [row] = await tx
+      .select({ id: commandTargets.id })
+      .from(commandTargets)
+      .innerJoin(commands, eq(commands.id, commandTargets.commandId))
+      .where(and(
+        eq(commandTargets.collarId, collarId),
+        isNull(commands.canceledAt),
+        ne(commands.type, 'assignCode'),
+        gateway.supportsOta ? undefined : ne(commands.type, 'ota'),
+        deliverable(options),
+      ))
+      .limit(1);
+
+    return Boolean(row);
   },
 
   // Handed to this gateway, but it dropped them (its queue was full): pending again, to be handed
@@ -213,9 +293,15 @@ const commandRepository = {
       .where(inArray(commandTargets.id, ids));
   },
 
-  // Targets of canceled commands that this gateway has queued and hasn't reported yet
+  // Targets this gateway must drop from its queue: of canceled commands it has queued and hasn't
+  // reported yet, and those moved to another gateway (recalls) it hasn't confirmed
   async findToCancel(gatewayId, tx = db) {
-    const rows = await tx
+    const recalled = await tx
+      .select({ id: commandRecalls.commandTargetId })
+      .from(commandRecalls)
+      .where(eq(commandRecalls.gatewayId, gatewayId));
+
+    const canceled = await tx
       .select({ id: commandTargets.id })
       .from(commandTargets)
       .innerJoin(commands, eq(commands.id, commandTargets.commandId))
@@ -223,8 +309,36 @@ const commandRepository = {
         eq(commandTargets.status, 'delivered'),
         eq(commandTargets.gatewayId, gatewayId),
         isNotNull(commands.canceledAt),
+      ));
+
+    return [...new Set([...canceled, ...recalled].map((row) => row.id))].sort((a, b) => a - b);
+  },
+
+  // The targets were moved from the gateway that had them: it must drop them
+  async addRecalls(recalls, tx = db) {
+    if (recalls.length === 0) {
+      return;
+    }
+
+    await tx
+      .insert(commandRecalls)
+      .values(recalls)
+      .onConflictDoNothing();
+  },
+
+  // The gateway dropped them (it reported them). Returns the ids it had to drop.
+  async removeRecalls(ids, gatewayId, tx = db) {
+    if (ids.length === 0) {
+      return [];
+    }
+
+    const rows = await tx
+      .delete(commandRecalls)
+      .where(and(
+        inArray(commandRecalls.commandTargetId, ids),
+        eq(commandRecalls.gatewayId, gatewayId),
       ))
-      .orderBy(asc(commandTargets.id));
+      .returning({ id: commandRecalls.commandTargetId });
 
     return rows.map((row) => row.id);
   },
@@ -248,9 +362,9 @@ const commandRepository = {
     return result ?? null;
   },
 
-  // Targets finished with the same result. Those already done are left as they are.
-  // Returns the ones completed now.
-  async completeTargets(ids, result, tx = db) {
+  // Targets finished with the same result. Those already done are left as they are, and with
+  // gatewayId, those handed to another gateway. Returns the ones completed now.
+  async completeTargets(ids, result, tx = db, { gatewayId } = {}) {
     if (ids.length === 0) {
       return [];
     }
@@ -265,6 +379,7 @@ const commandRepository = {
       .where(and(
         inArray(commandTargets.id, ids),
         ne(commandTargets.status, 'done'),
+        gatewayId ? eq(commandTargets.gatewayId, gatewayId) : undefined,
       ))
       .returning();
   },

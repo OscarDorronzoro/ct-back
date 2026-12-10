@@ -25,3 +25,17 @@ ALTER TABLE command_targets DROP CONSTRAINT command_targets_result_check;
 ALTER TABLE command_targets ADD CONSTRAINT command_targets_result_check CHECK (result IN (
   'ok', 'duplicate', 'badParams', 'unsupported', 'noAnswer', 'canceled', 'gatewayUnsupported'
 ));
+
+-- Commands moved to another gateway ----------------------------------------------------------------------------
+-- A command handed to a gateway that stopped hearing the collar goes to another one; the previous gateway gets it
+-- in its cancel list until it confirms it dropped it.
+
+CREATE TABLE command_recalls (
+  command_target_id bigint NOT NULL REFERENCES command_targets(id) ON DELETE CASCADE,
+  gateway_id integer NOT NULL REFERENCES gateways(id),
+  created_at timestamp with time zone NOT NULL DEFAULT now(),
+  PRIMARY KEY (command_target_id, gateway_id)
+);
+COMMENT ON TABLE command_recalls IS 'Commands a gateway must drop from its queue: they were moved to another gateway';
+
+GRANT SELECT, INSERT, DELETE ON command_recalls TO ctapp;
