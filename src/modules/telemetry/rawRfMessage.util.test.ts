@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
 import {
-  buildRawRfMessage, checkLocation, computeSignalStrength, batteryLevel,
+  buildRawRfMessage, checkLocation, computeSignalStrength, collarSignal, batteryLevel,
 } from './rawRfMessage.util';
 import { EVENT_TYPES, INVALID_REASONS } from './rf.constants';
 
@@ -129,6 +129,29 @@ describe('computeSignalStrength', () => {
   it('uses the only one there is', () => {
     expect(computeSignalStrength(-105, null)).toBe(50);
     expect(computeSignalStrength(null, -5.5)).toBe(50);
+  });
+});
+
+describe('collarSignal', () => {
+  it('is the reception of the gateway when it heard the collar directly', () => {
+    const row = buildRawRfMessage(position, 3);
+
+    expect(row.relayId).toBeNull();
+    expect(collarSignal(row)).toEqual({ rssi: -90, snr: 5 });
+  });
+
+  it('is how the repeater heard the collar when it forwarded the message', () => {
+    const row = buildRawRfMessage({
+      ...position,
+      relay: {
+        id: 1, rssi: -118, snr: -9.5, freqErr: -1340, delayMs: 2140,
+      },
+    }, 3);
+
+    expect(row).toMatchObject({
+      rssi: -90, snr: 5, relayId: 1, relayFreqErr: -1340, relayDelayMs: 2140, data: null,
+    });
+    expect(collarSignal(row)).toEqual({ rssi: -118, snr: -9.5 });
   });
 });
 

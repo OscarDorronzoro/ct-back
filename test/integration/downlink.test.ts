@@ -236,6 +236,74 @@ describe('join', () => {
   });
 });
 
+describe('messages forwarded by a repeater', () => {
+  // The gateway heard the repeater, not the collar: with the signal of the repeater (a strong one)
+  const relay = (snr = -9.5) => ({
+    relay: {
+      id: 1, rssi: -118, snr, delayMs: 2140,
+    },
+  });
+
+  it('do not ask the gateway to poll: it can not answer the collar that way', async () => {
+    await send('diag', 12);
+
+    expect(await hear(esp8266, 12, { snr: 8, ...relay() }))
+      .toMatchObject({ commands: [], cancel: [], pollAfter: null });
+  });
+
+  it('do not count as hearing the collar: the commands wait for a direct reception', async () => {
+    await send('diag', 12);
+    await hear(esp8266, 12, { snr: 8, ...relay() });
+
+    expect((await poll(esp8266)).commands).toEqual([]);
+
+    await hear(esp8266, 12);
+    expect(collarsOf((await poll(esp8266)).commands)).toEqual([12]);
+  });
+
+  it('do not count in the signal of the gateway', async () => {
+    await heardBy(12, [[esp8266, -5], [gateway32, 0]]);
+    // The ESP8266 hears the repeater very well, many times
+    await runInOrder([1, 2, 3], () => hear(esp8266, 12, { snr: 8, ...relay() }));
+    await send('diag', 12);
+
+    expect((await poll(esp8266)).commands).toEqual([]);
+    expect(collarsOf((await poll(gateway32)).commands)).toEqual([12]);
+  });
+
+  it('do not move a command: the gateway that has it did not miss the collar', async () => {
+    await heardBy(12, [[esp8266, 5], [gateway32, -10]]);
+    await send('diag', 12);
+    await poll(esp8266);
+    await query("UPDATE raw_rf_messages SET recorded_at = recorded_at - interval '10 minutes', created_at = created_at - interval '10 minutes'");
+    await query("UPDATE command_targets SET delivered_at = delivered_at - interval '10 minutes'");
+
+    // Only the forward of the next transmission reached the other gateway
+    await hear(gateway32, 12, relay());
+
+    expect((await poll(gateway32)).commands).toEqual([]);
+    expect(await query('SELECT status, gateway_id FROM command_targets'))
+      .toEqual([{ status: 'delivered', gateway_id: expect.any(Number) }]);
+  });
+
+  it('do not hand the code to a collar that joined through it, until it joins directly', async () => {
+    const join = (extra: object = {}) => esp8266.send({
+      collarId: 0,
+      type: 'join',
+      integrity: 'ok',
+      mac: 'a1b2c3d4e5f6',
+      recordedAt: new Date().toISOString(),
+      ...extra,
+    });
+
+    expect((await join(relay())).body.commands).toEqual([]);
+    expect(await query('SELECT status FROM command_targets')).toEqual([{ status: 'pending' }]);
+
+    expect((await join()).body.commands)
+      .toEqual([expect.objectContaining({ type: 'assignCode', mac: 'a1b2c3d4e5f6' })]);
+  });
+});
+
 describe('OTA', () => {
   beforeEach(async () => {
     await firmwareService.create(

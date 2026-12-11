@@ -550,7 +550,7 @@ Obtiene el detalle de una posición, para mostrarlo al seleccionarla en el mapa.
   "position": { "id": 80917, "collarId": 128, "cowId": 6, "recordedAt": "...", "accuracy": 5, "signalStrength": 80, "distanceToPrevious": 13.1 },
   "collar": { "id": 128, "code": 128, "description": "...", "firmwareVersion": "1.0.0" },
   "cow": { "id": 6, "alias": "322", "earTag": "322", "imageUrl": null },
-  "signal": { "rssi": -97, "snr": 1.75, "hdop": 1, "satellitesCount": null, "messageType": "pos", "integrity": "ok" },
+  "signal": { "rssi": -97, "snr": 1.75, "relay": null, "hdop": 1, "satellitesCount": null, "messageType": "pos", "integrity": "ok" },
   "battery": { "voltage": 3.83, "percent": 55, "level": "ok", "recordedAt": "..." },
   "state": { "status": "sleeping", "since": "...", "sleepMin": 60, "wakeExpectedAt": "..." }
 }
@@ -562,6 +562,9 @@ Obtiene el detalle de una posición, para mostrarlo al seleccionarla en el mapa.
   `level` (`ok`, `low`, `critical`) usa los umbrales configurados en el collar. `null` si no hay lecturas.
 - `state`: estado del collar en el momento de la posición, según los eventos `sleep`/`wake`.
   `status`: `sleeping` o `awake`.
+- `signal`: `rssi` y `snr` son del enlace del collar. Si el mensaje llegó por un repetidor, son de
+  cómo lo escuchó el repetidor, y `relay` (`id`, `rssi`, `snr`) dice cómo escuchó el gateway al
+  repetidor; si llegó directo, `relay` es `null`.
 - `cow`, `collar` y `signal` pueden ser `null`.
 
 #### Status
@@ -1296,6 +1299,7 @@ Autenticación vía api key. Requerida mediante autenticación de gateway.
 - `integrity`: `ok`, `repaired`, `bad` o `none`.
 - `raw`, `seq`, `rssi`, `snr`, `voltage`, `hdop`.
 - Campos propios de cada tipo (`sleepMin`, `fw`, `gpsLink`, `ackCmd`, `mac`, `otaResult`, ...): se guardan en `data`.
+- `relay`: solo si el mensaje llegó reenviado por un repetidor (ver abajo).
 
 ```json
 {"collarId":5,"latitude":-32.968120,"longitude":-61.209550,"rssi":-97,"snr":7.25,"voltage":3.98,"hdop":1.2,"type":"pos","integrity":"ok","raw":"00aed8ea5340a6630aba","len":10,"seq":7,"fresh":true,"recordedAt":"2026-10-10T14:32:05Z"}
@@ -1330,6 +1334,27 @@ elegir el gateway que le entrega los comandos). Es duplicado si ya hay un mensaj
 los 30 s. Sin `seq` no se compara. La respuesta trae `status: "invalid"` y el `pollAfter` del
 collar, como siempre.
 
+**Mensaje reenviado por un repetidor:** un repetidor (sin acceso al servidor) reenvía las tramas de
+los collares, y el gateway que oye el reenvío lo publica con `relay`:
+
+```json
+"relay": { "id": 1, "rssi": -118, "snr": -9.5, "freqErr": -1340, "delayMs": 2140 }
+```
+
+- `id`: el repetidor (1..255). `rssi`, `snr`, `freqErr`: cómo oyó el repetidor al collar (todos
+  opcionales). `delayMs`: demora del reenvío.
+- El `rssi`, `snr` y `freqErr` del mensaje son de cómo oyó el gateway al repetidor. El resto (`raw`,
+  `seq`, los campos decodificados) es de la trama del collar, y `recordedAt` ya descuenta la demora.
+- Se guarda en `raw_rf_messages` (`relay_id`, `relay_rssi`, `relay_snr`, `relay_freq_err`,
+  `relay_delay_ms`; `null` si llegó directo). La señal de la posición es la del collar al
+  repetidor.
+- Es la misma transmisión que las recepciones directas: si ya llegó, el reenvío es un duplicado.
+- No prueba que el gateway llegue al collar, y por esa vía no puede contestarle: no cuenta para el
+  ruteo de comandos (ver el poll) y la respuesta no trae `commands` ni `pollAfter`, solo `cancel`.
+  Un `join` reenviado da de alta el collar, pero el `assignCode` espera a un `join` que algún
+  gateway escuche directo. Un `ack` reenviado es válido: el gateway informa el resultado como
+  siempre.
+
 **Posición repetida:** un `fresh: false` (el collar no obtuvo un fix nuevo y repite el último) se
 descarta (`REPEATED_POSITION`) solo si coincide con la última posición guardada del collar. Si es
 otra, el mensaje con el fix original se perdió: se toma como posición, con la hora de recepción.
@@ -1360,7 +1385,8 @@ otra, el mensaje con el fix original se perdió: se toma como posición, con la 
 - `cancel`: ids que este gateway tiene en cola y debe descartar (ver el poll).
 - `queueFree` (en el cuerpo del mensaje, opcional): lugares libres en la cola del gateway; se guarda
   en el gateway.
-- Los collares con firmware viejo (sin `type`) o un marco dañado no reciben comandos.
+- Los collares con firmware viejo (sin `type`), un marco dañado o un mensaje reenviado por un
+  repetidor no reciben comandos.
 
 Formato de cada comando según `type`:
 
@@ -1408,7 +1434,8 @@ Responde 200:
   llega resultado en 2 horas, el comando se vuelve a entregar: el gateway debe ignorar ids que ya
   tiene en cola.
   - **Qué gateway atiende cada collar:** el que mejor lo escucha, por el promedio de la señal
-    (`snr` y `rssi`) de sus recepciones de la última hora, duplicados incluidos. El gateway que le
+    (`snr` y `rssi`) de sus recepciones directas de la última hora, duplicados incluidos (las de un
+    repetidor no cuentan en nada del ruteo: ni la señal, ni si escuchó al collar). El gateway que le
     entregó el último comando lo conserva mientras la diferencia sea menor a 10 puntos (de 0 a
     100), para que el collar no salte entre gateways que lo escuchan parecido. Un `ota` va por el
     mejor de los gateways con `supports_ota` (el gateway_32).

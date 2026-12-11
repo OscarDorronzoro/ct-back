@@ -23,10 +23,13 @@ const targetWithCommand = {
 // The gateway that has the target missed a transmission of the collar that another gateway heard
 // after it was handed (only settled receptions: the duplicates of that transmission are in): it
 // can't deliver it, another one may. A collar that sleeps, heard by nobody, stays where it is.
+// Only direct receptions count, on both sides: a gateway that heard a repeater didn't hear the
+// collar, and can't answer it through the repeater.
 const holderMissed = (settledBefore) => sql`(
   ${commandTargets.status} = 'delivered' AND EXISTS (
     SELECT 1 FROM ${rawRfMessages} r
     WHERE r.collar_code = (SELECT c.code FROM ${collars} c WHERE c.id = ${commandTargets.collarId})
+      AND r.relay_id IS NULL
       AND r.gateway_id <> ${commandTargets.gatewayId}
       AND r.recorded_at > ${commandTargets.deliveredAt}
       AND r.created_at < ${settledBefore}
@@ -34,6 +37,7 @@ const holderMissed = (settledBefore) => sql`(
         SELECT 1 FROM ${rawRfMessages} h
         WHERE h.collar_code = r.collar_code
           AND h.gateway_id = ${commandTargets.gatewayId}
+          AND h.relay_id IS NULL
           AND h.recorded_at >= r.recorded_at - ${`${SAME_TRANSMISSION_MS} milliseconds`}::interval
       )
   )
@@ -163,7 +167,8 @@ const commandRepository = {
   },
 
   // Targets a gateway may get in a poll, before choosing the gateway of each collar: of collars it
-  // heard since `heardSince` (a reception already settled, see findReceptions). An OTA only for a
+  // heard directly since `heardSince` (a reception already settled, see findReceptions; not through
+  // a repeater: it can't answer the collar that way). An OTA only for a
   // gateway that supports it. assignCode is not here: it goes in the response to the join.
   // holderMissed: the gateway that has it missed the collar (it goes to another one).
   async findPollable(gateway, options, tx = db) {
@@ -187,14 +192,16 @@ const commandRepository = {
         sql`EXISTS (
           SELECT 1 FROM ${rawRfMessages} r
           WHERE r.collar_code = ${collars.code} AND r.gateway_id = ${gateway.id}
-            AND r.recorded_at >= ${heardSince} AND r.created_at < ${settledBefore}
+            AND r.relay_id IS NULL AND r.recorded_at >= ${heardSince} AND r.created_at < ${settledBefore}
         )`,
       ))
       .orderBy(asc(commandTargets.id));
   },
 
-  // Receptions of the collars since `since` (duplicates too), with the signal of each gateway.
-  // Only those arrived before `settledBefore`: every gateway that heard them has posted them.
+  // Direct receptions of the collars since `since` (duplicates too), with the signal of each
+  // gateway. Only those arrived before `settledBefore`: every gateway that heard them has posted
+  // them. Not those through a repeater: the signal is of the repeater, and the gateway can't answer
+  // the collar that way.
   async findReceptions(collarCodes, { since, settledBefore }, tx = db) {
     if (collarCodes.length === 0) {
       return [];
@@ -212,6 +219,7 @@ const commandRepository = {
       .innerJoin(gateways, eq(gateways.id, rawRfMessages.gatewayId))
       .where(and(
         inArray(rawRfMessages.collarCode, collarCodes),
+        isNull(rawRfMessages.relayId),
         gte(rawRfMessages.recordedAt, since),
         lt(rawRfMessages.createdAt, settledBefore),
       ));

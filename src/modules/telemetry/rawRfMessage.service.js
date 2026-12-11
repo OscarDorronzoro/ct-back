@@ -21,7 +21,7 @@ import {
   EVENT_TYPES, INVALID_REASONS, MESSAGE_TYPES, DIAG_PROBLEMS, INTEGRITY, hasAnyBit,
 } from './rf.constants';
 import {
-  buildRawRfMessage, hasPosition, computeSignalStrength, batteryLevel,
+  buildRawRfMessage, hasPosition, computeSignalStrength, collarSignal, batteryLevel,
 } from './rawRfMessage.util';
 
 const KNOWN_TYPES = Object.values(MESSAGE_TYPES).filter((t) => t !== MESSAGE_TYPES.UNKNOWN);
@@ -408,7 +408,8 @@ const rawRfMessageService = {
               position.accuracy = raw.hdop * UERE;
             }
 
-            position.signalStrength = computeSignalStrength(raw.rssi, raw.snr);
+            const signal = collarSignal(raw);
+            position.signalStrength = computeSignalStrength(signal.rssi, signal.snr);
 
             position.rawRfMessageId = raw.id;
             position.collarId = collar.id;

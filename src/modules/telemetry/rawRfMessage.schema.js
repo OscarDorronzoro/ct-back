@@ -23,6 +23,13 @@ const rawRfMessages = pgTable('raw_rf_messages', {
   snr: real(),
   crc: varchar(),
   gatewayId: integer('gateway_id'),
+  // Forwarded by a repeater (null if the gateway heard the collar directly): how the repeater heard
+  // the collar. rssi and snr are then how the gateway heard the repeater.
+  relayId: smallint('relay_id'),
+  relayRssi: real('relay_rssi'),
+  relaySnr: real('relay_snr'),
+  relayFreqErr: real('relay_freq_err'),
+  relayDelayMs: integer('relay_delay_ms'),
   processedAt: timestamp('processed_at', { withTimezone: true, mode: 'date' }),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }),

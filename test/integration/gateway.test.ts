@@ -352,6 +352,79 @@ describe('two gateways', () => {
   });
 });
 
+describe('repeater', () => {
+  // The transmission forwarded by the repeater 1 and heard by a gateway: rssi and snr of the
+  // repeater, relay with how the repeater heard the collar. recordedAt already discounts the delay.
+  const relayed = (body: object, seconds = 0) => ({
+    ...body,
+    recordedAt: new Date(new Date((body as { recordedAt: string }).recordedAt).getTime()
+      + seconds * 1000).toISOString(),
+    rssi: -97,
+    snr: 6.25,
+    freqErr: 812,
+    relay: {
+      id: 1, rssi: -118, snr: -9.5, freqErr: -1340, delayMs: 2140,
+    },
+  });
+
+  it('stores who forwarded the message and how it heard the collar', async () => {
+    await receive(relayed(message(0, { seq: 7 })));
+
+    expect(await query(`SELECT rssi, snr, relay_id, relay_rssi, relay_snr, relay_freq_err, relay_delay_ms,
+      data FROM raw_rf_messages`)).toEqual([{
+      rssi: -97,
+      snr: 6.25,
+      relay_id: 1,
+      relay_rssi: -118,
+      relay_snr: -9.5,
+      relay_freq_err: -1340,
+      relay_delay_ms: 2140,
+      data: { freqErr: 812 },
+    }]);
+  });
+
+  it('leaves the relay empty for a message heard directly', async () => {
+    await receive(message(0, { seq: 7 }));
+
+    expect(await query('SELECT relay_id, relay_rssi FROM raw_rf_messages'))
+      .toEqual([{ relay_id: null, relay_rssi: null }]);
+  });
+
+  it('rejects a relay without a valid repeater', async () => {
+    const res = await setup.gateway.send({ ...relayed(message(0)), relay: { id: 0, rssi: -118 } });
+
+    expect(res.status).toBe(400);
+  });
+
+  it('stores the forward of a transmission already heard directly as a duplicate', async () => {
+    const pos = message(0, { seq: 7 });
+    await receive(pos);
+
+    // Its recordedAt rounded to the second: up to a second apart
+    const res = await setup.gateway.send(relayed(pos, 1));
+
+    expect(res.body).toMatchObject({ invalidReasonId: INVALID_REASONS.DUPLICATE_RECEPTION });
+    await process();
+    expect(await query('SELECT id FROM positions')).toHaveLength(1);
+  });
+
+  it('takes the signal of the collar from how the repeater heard it', async () => {
+    await receive(relayed(message(0, { seq: 7 })));
+    await process();
+    type Row = { id: number; signal_strength: number };
+    const [{ id, signal_strength: strength }] = await query<Row>(
+      'SELECT id, signal_strength FROM positions',
+    );
+
+    // rssi -118, snr -9.5: the weak link of the collar, not the strong one of the repeater
+    expect(strength).toBe(Math.round(((-118 + 140) / 70) * 10 + ((-9.5 + 17) / 23) * 90));
+    const res = await setup.admin.get(`/api/positions/${id}`);
+    expect(res.body.signal).toMatchObject({
+      rssi: -118, snr: -9.5, relay: { id: 1, rssi: -97, snr: 6.25 },
+    });
+  });
+});
+
 describe('events of the collar', () => {
   // A message without a position (diag, ext): only the fields of the collar
   const noPosition = (minutes: number, values: object) => ({

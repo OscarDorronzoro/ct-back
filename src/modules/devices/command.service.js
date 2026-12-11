@@ -320,20 +320,25 @@ const commandService = {
   // its frame was damaged); join: it asked for its code. Only the code goes here (the collar is
   // addressed by mac, through the gateway that heard the join); the other commands are handed in a
   // poll, once every gateway that heard the collar has posted it: pollAfter tells the gateway when.
-  // cancel: ids queued in this gateway whose command was canceled.
-  async getForMessage(collar, gateway, { join = false } = {}) {
+  // cancel: ids queued in this gateway whose command was canceled. relayed: forwarded by a
+  // repeater.
+  async getForMessage(collar, gateway, { join = false, relayed = false } = {}) {
     const window = deliveryWindow();
 
     return db.transaction(async (tx) => {
       let targets = [];
       let pollAfter = null;
 
-      if (collar && join) {
+      // A message forwarded by a repeater: the gateway can't answer the collar that way. Only the
+      // cancellations, which are of its queue.
+      const canAnswer = collar && !relayed;
+
+      if (canAnswer && join) {
         targets = await commandRepository.findDeliverable(collar.id, {
           ...window, limit: MAX_ASSIGN_CODES, type: 'assignCode',
         }, tx);
         await handTo(targets, gateway, tx);
-      } else if (collar
+      } else if (canAnswer
         && await commandRepository.hasPollable(collar.id, gateway, window, tx)) {
         pollAfter = POLL_AFTER_S;
       }

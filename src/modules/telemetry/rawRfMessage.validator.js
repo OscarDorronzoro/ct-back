@@ -46,6 +46,17 @@ const fields = {
 
   crc: z.string().nullish(),
 
+  // A frame forwarded by a repeater (missing if the gateway heard the collar directly): how the
+  // repeater heard the collar, and the delay of the forward (recordedAt already discounts it). The
+  // rssi, snr and freqErr above are then how the gateway heard the repeater.
+  relay: z.object({
+    id: z.number().int().min(1).max(255),
+    rssi: z.number().finite().nullish(),
+    snr: z.number().finite().nullish(),
+    freqErr: z.number().finite().nullish(),
+    delayMs: z.number().int().nonnegative().nullish(),
+  }).nullish(),
+
   // Of the gateway, not of the message: free frames in its command queue (gateways before it don't
   // send it)
   queueFree: z.number().int().min(0).max(255)

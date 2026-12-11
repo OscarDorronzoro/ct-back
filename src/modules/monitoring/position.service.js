@@ -6,6 +6,7 @@ import eventRepository from '../telemetry/event.repository';
 
 import { batteryLevel, batteryPercent } from '../devices/battery.util';
 import { EVENT_TYPES } from '../telemetry/rf.constants';
+import { collarSignal } from '../telemetry/rawRfMessage.util';
 
 const MINUTE = 60 * 1000;
 
@@ -90,9 +91,10 @@ const positionService = {
         earTag: cow.earTag,
         imageUrl: cow.imageUrl,
       },
+      // Of the link of the collar; through a repeater, relay is how the gateway heard the repeater
       signal: raw && {
-        rssi: raw.rssi,
-        snr: raw.snr,
+        ...collarSignal(raw),
+        relay: raw.relayId ? { id: raw.relayId, rssi: raw.rssi, snr: raw.snr } : null,
         hdop: raw.hdop,
         satellitesCount: raw.satellitesCount,
         messageType: raw.type,

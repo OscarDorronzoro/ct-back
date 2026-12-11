@@ -18,6 +18,7 @@ const MAX_VOLTAGE = 5;
 const COLUMN_FIELDS = [
   'collarId', 'latitude', 'longitude', 'recordedAt', 'type', 'integrity', 'raw', 'seq',
   'speed', 'altitude', 'satellitesCount', 'hdop', 'rssi', 'snr', 'voltage', 'crc', 'queueFree',
+  'relay',
 ];
 
 export function hasPosition(type) {
@@ -70,6 +71,14 @@ export function computeSignalStrength(rssi, snr) {
   }
 
   return Math.round(rssiScore * rssiWeight + snrScore * snrWeight);
+}
+
+// Signal of the link of the collar: through a repeater, how the repeater heard it (the rssi and snr
+// of the message are how the gateway heard the repeater)
+export function collarSignal(raw) {
+  return raw.relayId
+    ? { rssi: raw.relayRssi, snr: raw.relaySnr }
+    : { rssi: raw.rssi, snr: raw.snr };
 }
 
 // Location checks done on reception. Returns the invalid reason.
@@ -181,6 +190,11 @@ export function buildRawRfMessage(body, gatewayId) {
     rssi: body.rssi,
     snr: body.snr,
     crc: body.crc,
+    relayId: body.relay?.id ?? null,
+    relayRssi: body.relay?.rssi ?? null,
+    relaySnr: body.relay?.snr ?? null,
+    relayFreqErr: body.relay?.freqErr ?? null,
+    relayDelayMs: body.relay?.delayMs ?? null,
     invalidReasonId,
     gatewayId,
   };

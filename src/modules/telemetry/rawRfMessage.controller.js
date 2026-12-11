@@ -43,7 +43,7 @@ function rawRfMessageController() {
 
       // Downlink: the code for a collar that joined, the cancellations, and whether to poll for the
       // commands of the collar (pollAfter). Collars with old firmware (gateway without message
-      // types) or a damaged frame don't receive commands.
+      // types), a damaged frame or a frame forwarded by a repeater don't receive commands.
       let downlink = { commands: [], cancel: [], pollAfter: null };
       const { queueFree } = req.validated.body;
 
@@ -66,7 +66,10 @@ function rawRfMessageController() {
           collar = await collarRepository.findByCode(raw.collarCode);
         }
 
-        downlink = await commandService.getForMessage(collar, req.gateway, { join });
+        // Through a repeater the collar can't get its code (it joins again until a gateway hears it
+        // directly), but it's registered
+        const relayed = raw.relayId != null;
+        downlink = await commandService.getForMessage(collar, req.gateway, { join, relayed });
       } catch (err) {
         // The message is already stored: commands will be delivered on the next one
         logger.error({
