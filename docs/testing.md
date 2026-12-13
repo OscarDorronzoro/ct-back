@@ -64,6 +64,9 @@ TypeScript, entorno Node. En `src/`:
 | `modules/notifications/eventMessage.util` | Texto de cada notificación: vaca, collar, zona y hora del campo. |
 | `modules/notifications/notification.validator` | Suscripción del navegador a las notificaciones: endpoint https y claves base64url. |
 | `modules/environment/weather.util` | Sync del clima: cuántos días pedir, conversión de la respuesta de Open-Meteo, descarte del pronóstico. |
+| `modules/fences/fenceProgram.util` | Archivo del vallado programado (formato de `fence_program.h`): bytes y sha256 idénticos a los vectores del firmware, redondeo de coordenadas, rechazo de archivos inválidos; qué vallado rige en cada momento (prioridad por tipo de regla, transiciones, días de un ciclo, cruce de medianoche), línea de tiempo de un día y transiciones de un período. |
+| `modules/fences/fenceMessages.util` | Mensajes extendidos del firmware 6: estado del programa (subtipo 2) y salida o regreso al vallado (subtipo 3); resumen del estado del collar frente a la última versión publicada. |
+| `modules/telemetry/resend.util` | Huecos de secuencia a pedir al collar: hasta 4 mensajes, no después de un boot, el último recibido de menos de una hora, esperar un minuto, sin contar dos veces la misma transmisión. |
 
 ## Integración (backend)
 
@@ -93,6 +96,7 @@ En `test/integration/`:
 | `downlink` | Comandos para los gateways: la respuesta a un mensaje pide el poll (`pollAfter`) y trae las cancelaciones; el poll espera que lleguen las recepciones de los otros gateways y entrega cada collar por el gateway que mejor lo escucha (promedio de la última hora, el anterior lo conserva si es parecido); la cola libre (una zona ocupa 5); el `assignCode` en la respuesta al `join`; el OTA solo por un gateway con OTA; comandos descartados por cola llena o por no escuchar al collar (vuelven) o no admitidos por el gateway; el paso a otro gateway cuando el que lo tenía pierde una transmisión que otro escuchó (cancelación en el anterior; su resultado cuenta si el collar le respondió, y entonces se cancela en el nuevo), pero no mientras el collar duerme; las recepciones recientes no frenan el poll; el `assignCode` de nuevo si el collar vuelve a hacer `join`; los mensajes reenviados por un repetidor no piden el poll, no cuentan como escuchar al collar ni en la señal, no mueven un comando y no reciben el `assignCode` de un `join`. |
 | `gatewayManagement` | Alta de gateways con la clave mostrada una sola vez (se guarda el hash, no se lista); edición y revocación (la clave deja de funcionar y vuelve al habilitarlo); clave nueva (la anterior deja de funcionar); 404 y 400; solo con `gateways:manage`. |
 | `breeds` | Alta y listado de razas; nombre repetido al crear y al renombrar (409); renombrar, también con el mismo nombre. |
+| `fencePrograms` | Vallado programado de un grupo: borrador con sus problemas (vértices de las zonas, transición entre vallados que no se tocan), vista previa de un día, publicación (archivo idéntico al de los vectores, servido al gateway con su tamaño, 404), entrega solo por un gateway con OTA, reemplazo de un programa pendiente, vacas en dos grupos con programa (422 al publicar, 409 al editar la vaca), versión 0 a la vaca que sale del grupo, cambio de collar, estado de cada collar y reenvío si informa otro programa, salida del vallado con el nombre del vallado; pedido de mensajes faltantes (una vez, esperando un minuto) y la antigüedad de una retransmisión. |
 
 ## Frontend
 
@@ -119,6 +123,8 @@ En `src/`:
 | `entities/behavior/model/behaviorSummary` | Comportamiento de una vaca: proporciones pesadas por el tiempo observado, de un día, días anómalos y días faltantes del período. |
 | `entities/health-event/model/eventDisplay` | Cómo se muestra cada evento (título y datos según el tipo). |
 | `features/draw-zone/lib/drawGuide` | Guía del dibujo con mira (pantallas táctiles): lados dibujados, el siguiente, el de cierre y los vértices. |
+| `features/draw-zone/lib/snap` | Ajuste a las zonas vecinas al dibujar: el vértice más cercano antes que un lado, el punto más cercano de un lado, nada fuera de la tolerancia en píxeles. |
+| `entities/fence-program/model/fenceProgram` | Vallado programado: solo los campos del tipo de cada regla, cuándo rige en palabras, problemas del borrador en palabras. |
 | `features/push-notifications/lib/serverKey` | Clave del servidor (base64url) en bytes para suscribir el navegador, y si una suscripción se hizo con esa clave. |
 | `entities/zone/model/zone` | Zonas: los puntos de la API (`[lat, lon]`) como anillo del mapa (`[lon, lat]`) y de vuelta. |
 | `shared/lib/map-config/mapConfig` | Dónde arranca el mapa: el campo por defecto, la última posición del mapa en vivo, y sin almacenamiento o con datos rotos. |
@@ -126,7 +132,7 @@ En `src/`:
 | `widgets/explorer/model/explorer` | Explorador: fechas de los períodos, armado de los gráficos (fecha en el eje, la otra dimensión como series, demasiadas series), escalas de los ejes, formatos y CSV. |
 | `entities/viewer/model/permissions` | Permisos del usuario (`can`). |
 | `widgets/navigation/model/navItems` | Opciones del menú que ve cada usuario según sus permisos. |
-| `entities/collar/model/collarEvent` | Eventos del collar en palabras: problemas del diag de firmware 4 (aviso o resumen) y de firmware 3, encendido, mensaje extendido, resultado de OTA. |
+| `entities/collar/model/collarEvent` | Eventos del collar en palabras: problemas del diag de firmware 4 (aviso o resumen) y de firmware 3, encendido, mensaje extendido, resultado de OTA, salida y regreso al vallado programado, estado del programa. |
 | `entities/collar/model/collar` | Nombre para mostrar del collar y de su firmware (versión, o el código mientras no está cargado). |
 | `entities/command/model/command` | Comandos: nombres de los tipos, detalle del OTA (versión o la última de cada placa), estado de cada entrega y resultado de la instalación, cuándo se puede cancelar, resumen de la lista. |
 | `entities/command/model/collarParams` | Parámetros del collar: horas en UTC y locales, y cómo se muestra cada valor. |
@@ -195,4 +201,5 @@ En `e2e/`:
 | `zones` | Dibujo de una zona con el mouse; en un teléfono (táctil emulado), con la mira: mover el mapa, agregar cada punto, cerrar. |
 | `devices` | Subida de firmware (código repetido, archivo inválido); actualización enviada y seguida hasta que el gateway confirma; cambio de parámetros y cancelación; el encargado solo puede enviar comandos de zona. |
 | `map` | Mensajes del gateway procesados por el backend: buscar la vaca en el mapa en vivo abre su posición; el enlace de una notificación abre el mapa en la vaca. |
+| `fencePrograms` | Vallado programado de un grupo: dos vallados de zonas vecinas, una regla con transición, vista previa del día y publicación pendiente en el collar de la vaca del grupo. |
 

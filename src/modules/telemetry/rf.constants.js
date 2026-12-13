@@ -22,6 +22,11 @@ export const EVENT_TYPES = {
   CONFIG_LOST: 17,
   // Extended message (ext), with its subtype
   EXT_MESSAGE: 18,
+  // Fence program (extended messages 2 and 3, fenceMessages.util): the state of the program of the
+  // collar, and the exits and returns the collar confirmed
+  PROGRAM_STATUS: 19,
+  FENCE_EXIT: 20,
+  FENCE_RETURN: 21,
 };
 
 // Name of each event type, as in event_types (GPS_FAILURE -> gpsFailure)
@@ -97,6 +102,10 @@ export const ANSWERED_RESULTS = ['ok', 'duplicate', 'badParams', 'unsupported'];
 // be handed again in a poll. queueFull: its queue was full. collarNotHeard: it stopped hearing the
 // collar before delivering it.
 export const REQUEUE_RESULTS = ['queueFull', 'collarNotHeard'];
+
+// Served only by a gateway with supports_ota (the gateway_32): it downloads a file from the server
+// (the firmware, the fence program) and serves it to the collar over WiFi
+export const GATEWAY_32_COMMANDS = ['ota', 'program'];
 
 // Zone slots in the collar
 export const ZONE_SLOTS = 4;

@@ -1,4 +1,5 @@
 import groupRepository from './group.repository';
+import groupService from './group.service';
 
 function groupController() {
   async function get(req, res, next) {
@@ -69,12 +70,7 @@ function groupController() {
     const { groupId } = req.validated.params;
 
     try {
-      const group = await groupRepository.delete(groupId);
-
-      if (!group) {
-        return res.status(404)
-          .json({ error: 'Group not found' });
-      }
+      await groupService.delete(groupId);
 
       return res.status(204).send();
     } catch (err) {

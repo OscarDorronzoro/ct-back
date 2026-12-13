@@ -57,6 +57,10 @@ const fields = {
     delayMs: z.number().int().nonnegative().nullish(),
   }).nullish(),
 
+  // A frame the collar transmitted again on a resend command: how old it was (recordedAt is
+  // already the original time)
+  retransmit: z.object({ ageS: z.number().int().nonnegative() }).nullish(),
+
   // Of the gateway, not of the message: free frames in its command queue (gateways before it don't
   // send it)
   queueFree: z.number().int().min(0).max(255)

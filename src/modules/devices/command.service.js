@@ -6,7 +6,7 @@ import zoneRepository from '../monitoring/zone.repository';
 
 import AppError from '../../shared/errors/AppError';
 import { boardOf } from './board.constants';
-import { REQUEUE_RESULTS, ANSWERED_RESULTS } from '../telemetry/rf.constants';
+import { REQUEUE_RESULTS, ANSWERED_RESULTS, GATEWAY_32_COMMANDS } from '../telemetry/rf.constants';
 import {
   chooseGateway, POLL_AFTER_S, COMMAND_SETTLE_MS, SIGNAL_WINDOW_MS,
 } from './commandRouting';
@@ -189,6 +189,23 @@ function toGatewayCommand(target, collar) {
       };
     }
 
+    // The fence program of its group, which the gateway_32 downloads (GET /api/rf/programs);
+    // version 0 deletes the program of the collar
+    case 'program':
+      return payload.version === 0
+        ? { ...command, version: 0 }
+        : {
+          ...command,
+          group: payload.group,
+          version: payload.version,
+          size: payload.size,
+          sha256: payload.sha256,
+        };
+
+    // Sequence numbers the server missed, for the collar to transmit again
+    case 'resend':
+      return { ...command, seqs: payload.seqs };
+
     // The collar has no code yet: the gateway addresses it by mac
     case 'assignCode':
       return {
@@ -251,6 +268,19 @@ const commandService = {
 
   // Sent to a collar that joined: the code it must use from now on. The collar repeats join
   // until it gets it, so an open command with the same code and mac is not created again.
+  // A command the server creates by itself for one collar (a fence program, a resend)
+  async createForCollar(collarId, type, payload, tx = db) {
+    const command = await commandRepository.create({
+      type,
+      payload,
+      target: 'collars',
+      createdBy: null,
+    }, tx);
+
+    await commandRepository.createTargets([{ commandId: command.id, collarId }], tx);
+    return command;
+  },
+
   async createAssignCode(collar, tx = db) {
     const open = await commandRepository.findOpenTarget(collar.id, 'assignCode', tx);
 
@@ -377,13 +407,13 @@ const commandService = {
 
       const chosen = new Map();
       const servedHere = (target) => {
-        const ota = target.type === 'ota';
+        const gateway32 = GATEWAY_32_COMMANDS.includes(target.type);
         const lost = lostBy(target);
-        const key = `${target.collarId}:${ota}:${lost}`;
+        const key = `${target.collarId}:${gateway32}:${lost}`;
 
         if (!chosen.has(key)) {
           const heard = receptions.filter((r) => r.collarCode === target.collarCode
-            && (!ota || r.supportsOta) && r.gatewayId !== lost);
+            && (!gateway32 || r.supportsOta) && r.gatewayId !== lost);
           chosen.set(key, chooseGateway(heard, lastGateways.get(target.collarId)));
         }
 

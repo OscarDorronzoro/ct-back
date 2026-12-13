@@ -9,6 +9,7 @@ export const PERMISSIONS = Object.freeze([
   'health:read',
   'health:write', // sanitary events
   'zones:write',
+  'fences:manage', // fence programs of the groups (sent to their collars)
   'collars:read', // collars, commands, firmwares
   'collars:write', // collars and their configuration commands
   'commands:send', // zone commands; other types need more (COMMAND_TYPE_PERMISSIONS)
@@ -22,7 +23,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
   [ROLES.ADMIN]: PERMISSIONS,
   [ROLES.MANAGER]: [
     'map:read', 'cows:read', 'cows:write', 'cows:assignCollar', 'health:read',
-    'zones:write', 'collars:read', 'commands:send',
+    'zones:write', 'fences:manage', 'collars:read', 'commands:send',
   ],
   [ROLES.VETERINARIAN]: [
     'map:read', 'cows:read', 'cows:write', 'health:read', 'health:write', 'collars:read',

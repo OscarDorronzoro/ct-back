@@ -33,6 +33,7 @@ const eventNotificationRepository = {
         cowAlias: cows.alias,
         collarCode: collars.code,
         zoneName: zones.name,
+        metadata: events.metadata,
       })
       .from(events)
       .leftJoin(cows, eq(cows.id, events.cowId))

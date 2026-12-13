@@ -65,6 +65,17 @@ const collarRepository = {
       ));
   },
 
+  // Collars (not deleted) with these codes
+  async findByCodes(codes, tx = db) {
+    if (codes.length === 0) {
+      return [];
+    }
+
+    return tx.select()
+      .from(collars)
+      .where(and(inArray(collars.code, codes), isNull(collars.deletedAt)));
+  },
+
   async findByCode(code, tx = db) {
     const [result] = await tx
       .select()

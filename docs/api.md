@@ -38,6 +38,7 @@ permisos: un usuario tiene la unión de los permisos de sus roles. La matriz est
 | `collars:write`: alta y configuración | ✓ | | | ✓ | |
 | `firmware:manage`: archivos y OTA | ✓ | | | ✓ | |
 | `gateways:manage`: gateways y sus claves | ✓ | | | ✓ | |
+| `fences:manage`: vallado programado de los grupos | ✓ | ✓ | | | |
 | `users:manage`: usuarios, roles y sesiones | ✓ | | | | |
 
 Roles en la API: `admin`, `manager` (encargado), `veterinarian`, `technician`, `viewer` (consulta).
@@ -1300,6 +1301,8 @@ Autenticación vía api key. Requerida mediante autenticación de gateway.
 - `raw`, `seq`, `rssi`, `snr`, `voltage`, `hdop`.
 - Campos propios de cada tipo (`sleepMin`, `fw`, `gpsLink`, `ackCmd`, `mac`, `otaResult`, ...): se guardan en `data`.
 - `relay`: solo si el mensaje llegó reenviado por un repetidor (ver abajo).
+- `retransmit`: `{ "ageS": 412 }` si el collar lo volvió a transmitir por un comando `resend`
+  (`recordedAt` ya es la hora original); se guarda en `data.retransmitAgeS`.
 
 ```json
 {"collarId":5,"latitude":-32.968120,"longitude":-61.209550,"rssi":-97,"snr":7.25,"voltage":3.98,"hdop":1.2,"type":"pos","integrity":"ok","raw":"00aed8ea5340a6630aba","len":10,"seq":7,"fresh":true,"recordedAt":"2026-10-10T14:32:05Z"}
@@ -1307,7 +1310,8 @@ Autenticación vía api key. Requerida mediante autenticación de gateway.
 
 Los mensajes se procesan de forma asíncrona: las posiciones válidas generan `positions` y el resto
 de los tipos generan `events` (sleep, wake, boot, diag, gpsFailure, otaResult, firmwareChanged, join,
-batteryLow, batteryCritical, batteryRecovered, radioRecovered, configLost, extMessage).
+batteryLow, batteryCritical, batteryRecovered, radioRecovered, configLost, extMessage, programStatus,
+fenceExit, fenceReturn).
 
 El `diag` llega en dos formatos mientras los collares pasan al firmware 4, y se distinguen por los
 campos presentes:
@@ -1322,7 +1326,20 @@ campos presentes:
   rechazada) solo quedan en el evento `diag`.
 
 Un mensaje `ext` (extendido) trae `extType` (subtipo 0..255) y `extData` (hasta 26 bytes en hex), sin
-posición ni voltaje. Todavía no hay subtipos definidos: genera el evento `extMessage` con los dos.
+posición ni voltaje. Subtipos del firmware 6 (`collar_proto/PROTOCOL.md`):
+
+- **2, estado del programa de vallado:** evento `programStatus` (19) con `result` (`report`,
+  `loaded`, `alreadyLoaded`, `noConnection`, `httpError`, `downloadFailed`, `hashMismatch`,
+  `invalidFile`, `deleted`), `group`, `version`, `fence` y `rule` vigentes (`null`: ninguno),
+  `attempts` y el estado (`manual`, `timeValid`, `transition`, `pending`, `zone`: `inside`,
+  `watching` u `outside`). Si el collar informa otro programa que el de su grupo, sin descarga
+  pendiente ni comando en camino, se le reenvía el comando `program` (como mucho cada 6 h).
+- **3, salida o regreso al vallado programado:** evento `fenceExit` (20) o `fenceReturn` (21) con
+  `fence`, `distanceM` (del promedio que decidió, positiva adentro), `buzzerS`, el estado, y
+  `group`, `version` y `fenceName` del programa que tenía el collar. La salida se notifica (ver
+  Notifications).
+
+Otro subtipo genera el evento `extMessage` con `extType` y `extData`.
 
 Un mensaje `join` crea el collar (si su `mac` no existe) y encola el comando `assignCode`.
 
@@ -1374,7 +1391,7 @@ otra, el mensaje con el fix original se perdió: se toma como posición, con la 
 
 - `pollAfter`: el collar tiene comandos que este gateway podría entregarle; pedirlos con
   `POST /api/rf/commands/poll` dentro de al menos esos segundos, cuando el gateway esté libre. Es
-  `null` si no hay ninguno (un `ota` solo cuenta para un gateway con `supports_ota`). Los comandos
+  `null` si no hay ninguno (un `ota` o un `program` solo cuenta para un gateway con `supports_ota`). Los comandos
   no van en la respuesta: hay que esperar a que publiquen la transmisión todos los gateways que la
   escucharon, para entregarlos por el que mejor escucha al collar (ver el poll). Si el gateway
   pide y no recibe nada, los comandos fueron a otro gateway.
@@ -1397,6 +1414,8 @@ Formato de cada comando según `type`:
 | `zone` | `zone` (0..3), `points`: `[[lat, lon], ...]` |
 | `zoneClear` | `zone`: 0..3 o `"all"` |
 | `ota` | `version` (código), `boardVersion` (placa del collar), `size`, `md5`, `sha256`. El binario se descarga de `GET /api/rf/firmwares/:code?boardVersion=N` |
+| `program` | `group`, `version`, `size`, `sha256`; o solo `version: 0` (borrar el programa). El archivo se descarga de `GET /api/rf/programs/:group/:version`. Solo por un gateway con `supports_ota` |
+| `resend` | `seqs`: secuencias que el servidor no recibió, para que el collar las vuelva a transmitir |
 | `assignCode` | `collar: 0`, `mac`, `code` |
 
 #### Status
@@ -1519,6 +1538,40 @@ Autenticación vía api key. Requerida mediante autenticación de gateway.
 401 Unauthorized
 404 Not Found
 
+### GET /api/rf/programs/:group/:version
+
+Descarga el archivo de un programa de vallado (formato de `collar_proto/fence_program.h`), para que
+el gateway lo sirva a los collares por WiFi, como un firmware.
+
+#### Autenticación
+
+Autenticación vía api key. Requerida mediante autenticación de gateway.
+
+#### Response
+
+`application/octet-stream`, con `Content-Length` y el encabezado `X-Program-SHA256`.
+
+#### Status
+200 OK
+
+#### Errores
+400 Bad Request: `group` fuera de 1..255 o `version` fuera de 1..65535.
+401 Unauthorized
+404 Not Found: `PROGRAM_NOT_FOUND`.
+
+### Mensajes faltantes
+
+Un job cada 30 segundos (`telemetry/resendMissing.job`) busca huecos en las secuencias de cada
+collar, contando las recepciones directas, reenviadas por un repetidor y retransmitidas, y crea un
+comando `resend` (sin usuario) con las que faltan:
+
+- Hasta 4 secuencias seguidas; el hueco no se pide si el mensaje que lo cierra es un `boot` (el
+  collar se reinició y empezó de nuevo).
+- Los dos mensajes que lo rodean, a menos de una hora entre sí y el primero de menos de una hora.
+- Un minuto de espera desde el mensaje que lo cierra, por si llega tarde por otro gateway.
+- El mismo hueco se pide una sola vez (se recuerdan 3 horas).
+- Con batería baja (voltaje menor al nivel `batteryLow`) no se pide nada.
+
 ### GET /api/rf
 
 Obtiene los mensajes RF recibidos en un rango de fechas.
@@ -1581,7 +1634,9 @@ Crea un comando. Requiere `commands:send` y, según el tipo, `collars:write` o `
 
 #### Request
 
-- `type`: `params`, `resetParams`, `diag`, `reboot`, `zone`, `zoneClear`, `ota` u `otaCancel`.
+- `type`: `params`, `resetParams`, `diag`, `reboot`, `zone`, `zoneClear`, `ota` u `otaCancel`. Los
+  comandos `program` y `resend` los crea el servidor (vallado programado y mensajes faltantes): se
+  listan, pero no se crean por acá.
 - `target`: `"all"` (los collares activos en este momento) o `{ "collarIds": [123, 128] }`.
 - Campos según el tipo:
 
@@ -1838,6 +1893,131 @@ Elimina una zona. Requiere `zones:write`.
 - 403 Forbidden
 - 404 Not Found
 
+## Fence programs
+
+Vallado programado (firmware 6, `collar_proto/SERVER.md`): cada grupo de vacas puede tener un
+programa, con vallados (conjuntos de zonas) y reglas que dicen cuál rige en cada momento. El collar
+lo descarga del gateway_32 y confirma él mismo las salidas. `:groupId` es el id del grupo; para
+publicar debe ser 1..255 (un byte en el collar).
+
+- Leer requiere `cows:read`; editar, publicar y borrar, `fences:manage`.
+- El borrador se guarda tal cual, aunque tenga problemas (`issues`); publicar crea una versión
+  inmutable (1..65535) con el archivo, su sha256 y una copia de las zonas, vallados y reglas.
+- Cada collar debe tener la última versión del grupo de la vaca que lo lleva: al publicar, al
+  borrar, al cambiar el collar de una vaca o sus grupos, y al borrar una vaca o un grupo, el servidor
+  crea el comando `program` (o `version: 0`, que lo borra) y cancela el anterior si seguía en camino.
+- Una vaca puede estar en un solo grupo con programa: editar la vaca para ponerla en dos responde
+  409 `COW_IN_TWO_PROGRAMS`.
+
+Borrador:
+
+```json
+{
+  "tzMin": -180,
+  "defaultFence": 0,
+  "fences": [
+    { "name": "Mañana", "zoneIds": [4] },
+    { "name": "Tarde", "zoneIds": [5] }
+  ],
+  "rules": [
+    { "kind": "daily", "name": "Tarde", "fence": 1, "from": "14:00", "to": "18:00", "transitionMin": 20, "corridor": null }
+  ]
+}
+```
+
+- `tzMin`: huso horario del campo en minutos (-720..840; por defecto -180).
+- `fences`: hasta 32; `fence`, `defaultFence` y `corridor` son posiciones en esta lista.
+- `rules`: `kind` y sus campos: `daily`; `weekdays` (`days`: 0..6, 0 = domingo); `monthDays`
+  (`days`: 1..31); `cycle` (`start` fecha, `length` días, `fromDay`..`toDay` 0-based); `dates`
+  (`fromDate`..`toDate`). Todas con `from` y `to` (`HH:MM`, iguales: todo el día; desde mayor: cruza
+  la medianoche), `transitionMin` (0..720: antes de empezar, el vallado anterior se achica hacia
+  este) y `corridor` (vallado que une los dos durante la transición, o `null`).
+- Con varias reglas a la vez gana la de tipo más específico (`dates` > `cycle` > `monthDays` >
+  `weekdays` > `daily`) y, entre las del mismo tipo, la primera.
+
+Problemas (`issues`, cada uno con `code` y sus datos): `GROUP_ID_TOO_HIGH`, `NO_FENCES`,
+`TOO_MANY_ZONES`, `ZONE_NOT_FOUND`, `ZONE_VERTICES` (3..16), `ZONE_TOO_LARGE`,
+`ZONE_SELF_INTERSECTING`, `DEFAULT_FENCE_MISSING`, `RULE_FENCE_MISSING`, `RULE_CORRIDOR_MISSING`,
+`FILE_INVALID`, `TRANSITION_NOT_TOUCHING` (los dos vallados de una transición no se tocan, ni con
+el callejón, con 2 m de tolerancia; con la regla, los vallados y una fecha de ejemplo) y, al
+publicar, `COWS_IN_OTHER_PROGRAM` (con las vacas y el otro grupo).
+
+### GET /api/fence-programs/:groupId
+
+El borrador (vacío si no hay), sus problemas, las versiones publicadas (la última primero, sin el
+archivo) y los collares del grupo con su programa.
+
+```json
+{
+  "draft": { "tzMin": -180, "defaultFence": 0, "fences": [], "rules": [] },
+  "updatedAt": "2026-12-11T18:02:11.000Z",
+  "issues": [{ "code": "NO_FENCES" }],
+  "versions": [{ "version": 1, "size": 92, "sha256": "…", "publishedAt": "…", "publishedBy": 1 }],
+  "collars": [{
+    "collarId": 3, "code": 12, "cowId": 8, "alias": "Ángela",
+    "reported": { "result": "loaded", "group": 2, "version": 1, "reportedAt": "…" },
+    "pending": null,
+    "summary": "upToDate"
+  }]
+}
+```
+
+- `reported`: el último estado que informó el collar (evento `programStatus`), o `null`.
+- `pending`: el comando `program` en camino (`commandId`, `version`, `status`), o `null`.
+- `summary`: `upToDate`, `pending` (comando o descarga en camino), `error` (falló la descarga),
+  `outdated` (otro programa, o nunca informó) o `none` (ni el grupo ni el collar tienen programa).
+
+#### Errores
+404 Not Found: `GROUP_NOT_FOUND`.
+
+### PUT /api/fence-programs/:groupId
+
+Guarda el borrador. Responde `{ draft, updatedAt, issues }`.
+
+#### Errores
+400 Bad Request, 403 Forbidden, 404 Not Found (`GROUP_NOT_FOUND`).
+
+### GET /api/fence-programs/:groupId/preview
+
+Qué vallado rige en cada parte de un día con el borrador guardado.
+
+- `date` (query, `YYYY-MM-DD`): por defecto, hoy en el huso del programa.
+
+```json
+{
+  "date": "2026-12-12",
+  "segments": [
+    { "from": "00:00", "to": "13:40", "fence": 0, "rule": null, "transition": null },
+    { "from": "13:40", "to": "14:00", "fence": 0, "rule": 0, "transition": { "toFence": 1, "corridor": null } },
+    { "from": "14:00", "to": "18:00", "fence": 1, "rule": 0, "transition": null },
+    { "from": "18:00", "to": "24:00", "fence": 0, "rule": null, "transition": null }
+  ]
+}
+```
+
+#### Errores
+404 Not Found: `PROGRAM_NOT_FOUND` (sin borrador).
+422 Unprocessable Entity: `PROGRAM_INVALID`, con `issues`, si el borrador no se puede armar.
+
+### POST /api/fence-programs/:groupId/publish
+
+Publica el borrador como una versión nueva y la envía a los collares del grupo. Responde 201 con
+`version` (la versión creada, sin el archivo) y `commands` (cuántos collares reciben un comando
+`program`; los que ya lo tenían en camino no cuentan).
+
+#### Errores
+404 Not Found: `GROUP_NOT_FOUND` o `PROGRAM_NOT_FOUND` (sin borrador).
+409 Conflict: `PROGRAM_VERSIONS_EXHAUSTED`.
+422 Unprocessable Entity: `PROGRAM_INVALID`, con `issues`.
+
+### DELETE /api/fence-programs/:groupId
+
+Borra el programa (borrador y versiones); los collares del grupo reciben `version: 0`. 204 No
+Content.
+
+#### Errores
+404 Not Found: `GROUP_NOT_FOUND` o `PROGRAM_NOT_FOUND`.
+
 ## Notifications
 
 Notificaciones push (Web Push) del dispositivo: se activan desde la pantalla Notificaciones. Requieren
@@ -1854,8 +2034,12 @@ El procesamiento de los mensajes del gateway registra en `events` los cambios de
 | `exclusionEnter` (14) | Entró a una zona de exclusión (`zone_id`). |
 | `exclusionExit` (15) | Salió de ella. |
 
+Las vacas de un grupo con vallado programado no generan estos eventos: el collar confirma sus
+salidas del vallado (`fenceExit`, ver `POST /api/rf`).
+
 Un job cada 10 segundos (`notifications/deliverNotifications.job`) lee los eventos nuevos desde el
-último que entregó (`notification_cursor`) y notifica `fieldExit` y `exclusionEnter`. Los eventos de
+último que entregó (`notification_cursor`) y notifica `fieldExit`, `exclusionEnter` y `fenceExit`
+("Vaca fuera del vallado", con el nombre del vallado). Los eventos de
 más de 30 minutos (un gateway que envía su cola tarde) no se notifican.
 
 La notificación lleva `{ title, body, url, tag }`; `url` abre el mapa en la vaca (`/?cow=8`).

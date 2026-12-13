@@ -129,6 +129,27 @@ const rawRfMessageRepository = {
     return found ?? null;
   },
 
+  // Intact receptions of known collars since `since`, with their sequence number (resend.util)
+  async findRecentFrames(since, tx = db) {
+    return tx
+      .select({
+        collarCode: rawRfMessages.collarCode,
+        seq: rawRfMessages.seq,
+        type: rawRfMessages.type,
+        voltage: rawRfMessages.voltage,
+        recordedAt: rawRfMessages.recordedAt,
+        createdAt: rawRfMessages.createdAt,
+      })
+      .from(rawRfMessages)
+      .where(and(
+        isNotNull(rawRfMessages.collarCode),
+        isNotNull(rawRfMessages.seq),
+        inArray(rawRfMessages.integrity, [INTEGRITY.OK, INTEGRITY.REPAIRED]),
+        gte(rawRfMessages.recordedAt, since),
+      ))
+      .orderBy(asc(rawRfMessages.recordedAt));
+  },
+
   async create(rawRfMessage, tx = db) {
     const [created] = await tx
       .insert(rawRfMessages)

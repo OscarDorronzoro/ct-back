@@ -30,6 +30,7 @@ function errorHandler(err, req, res, next) {
       .json({
         error: err.code,
         ...(err.message !== err.code && { message: err.message }),
+        ...err.details,
       });
   }
 

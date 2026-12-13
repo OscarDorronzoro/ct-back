@@ -12,6 +12,7 @@ import cowGroupMembershipRepository from './cowGroupMembership.repository';
 import categoryRepository from './category.repository';
 import breedRepository from './breed.repository';
 import cowCategoryService from './cowCategory.service';
+import fenceProgramService from '../fences/fenceProgram.service';
 
 import logger from '../../shared/utils/logger';
 
@@ -31,6 +32,15 @@ async function validateGroups(groupIds, tx) {
   if (groupIds.length !== groups.length) {
     throw new AppError('GROUP_NOT_FOUND', 404);
   }
+
+  await fenceProgramService.checkGroups(groupIds, tx);
+}
+
+// The collars whose fence program may change with the cow (its collar, its groups): the ones it
+// had before and the ones it has now
+async function syncPrograms(cowId, before, tx) {
+  const after = await fenceProgramService.collarIdsOfCows([cowId], tx);
+  await fenceProgramService.syncCollars([...before, ...after], tx);
 }
 
 // The category must exist and be for the cow's sex. The database enforces it too (composite FK),
@@ -182,6 +192,8 @@ const cowService = {
           await cowGroupMembershipService.sync(cowCreated.id, data.groupIds, tx);
         }
 
+        await syncPrograms(cowCreated.id, [], tx);
+
         return cowCreated;
       });
 
@@ -202,6 +214,12 @@ const cowService = {
 
     try {
       const cow = await db.transaction(async (tx) => {
+        const programsMayChange = values.currentCollarId !== undefined
+          || data.groupIds !== undefined;
+        const collarsBefore = programsMayChange
+          ? await fenceProgramService.collarIdsOfCows([cowId], tx)
+          : [];
+
         // Category and sex are checked together: the result of the update must agree
         if (values.categoryId !== undefined || values.sex !== undefined) {
           const current = await cowRepository.findById(cowId, tx);
@@ -281,6 +299,10 @@ const cowService = {
           );
         }
 
+        if (programsMayChange) {
+          await syncPrograms(cowId, collarsBefore, tx);
+        }
+
         return cowUpdated;
       });
 
@@ -308,6 +330,7 @@ const cowService = {
       }
 
       const now = cow.deletedAt;
+      const collarsBefore = await fenceProgramService.collarIdsOfCows([cowId], tx);
 
       // Close collar
       await cowCollarAssignmentService.closeByCow(
@@ -322,6 +345,9 @@ const cowService = {
         now,
         tx,
       );
+
+      // Its collar deletes the program of the group
+      await fenceProgramService.syncCollars(collarsBefore, tx);
 
       return cow;
     });

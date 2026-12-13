@@ -2,7 +2,9 @@ import { EVENT_TYPES } from '../telemetry/rf.constants';
 import { FARM_TIMEZONE } from '../analytics/analytics.constants';
 
 // Events that notify (when they start; the return is seen on the map)
-export const NOTIFIED_EVENTS = [EVENT_TYPES.FIELD_EXIT, EVENT_TYPES.EXCLUSION_ENTER];
+export const NOTIFIED_EVENTS = [
+  EVENT_TYPES.FIELD_EXIT, EVENT_TYPES.EXCLUSION_ENTER, EVENT_TYPES.FENCE_EXIT,
+];
 
 // Older events (a gateway sending its queue late) are not news anymore: not notified
 export const NOTIFY_MAX_AGE_MS = 30 * 60 * 1000;
@@ -23,6 +25,16 @@ export function eventMessage(event) {
       ...common,
       title: 'Vaca en zona de exclusión',
       body: `${cow}${collar} entró a «${event.zoneName}» · ${time}`,
+    };
+  }
+
+  // Confirmed by the collar, against the fence of its program that held then
+  if (event.eventTypeId === EVENT_TYPES.FENCE_EXIT) {
+    const fence = event.metadata?.fenceName;
+    return {
+      ...common,
+      title: 'Vaca fuera del vallado',
+      body: `${cow}${collar} salió ${fence ? `de «${fence}»` : 'del vallado'} · ${time}`,
     };
   }
 

@@ -1,5 +1,5 @@
 import {
-  eq, ne, and, or, lt, gte, inArray,
+  eq, ne, and, or, lt, gte, inArray, notInArray,
   isNull, isNotNull,
   asc, desc, sql,
   getTableColumns,
@@ -13,6 +13,7 @@ import rawRfMessages from '../telemetry/rawRfMessage.schema';
 import gateways from '../telemetry/gateway.schema';
 import commandRecalls from './commandRecall.schema';
 import { SAME_TRANSMISSION_MS } from './commandRouting';
+import { GATEWAY_32_COMMANDS } from '../telemetry/rf.constants';
 
 const targetWithCommand = {
   ...getTableColumns(commandTargets),
@@ -187,7 +188,7 @@ const commandRepository = {
         isNull(commands.canceledAt),
         isNull(collars.deletedAt),
         ne(commands.type, 'assignCode'),
-        gateway.supportsOta ? undefined : ne(commands.type, 'ota'),
+        gateway.supportsOta ? undefined : notInArray(commands.type, GATEWAY_32_COMMANDS),
         deliverable(options),
         sql`EXISTS (
           SELECT 1 FROM ${rawRfMessages} r
@@ -275,7 +276,7 @@ const commandRepository = {
         eq(commandTargets.collarId, collarId),
         isNull(commands.canceledAt),
         ne(commands.type, 'assignCode'),
-        gateway.supportsOta ? undefined : ne(commands.type, 'ota'),
+        gateway.supportsOta ? undefined : notInArray(commands.type, GATEWAY_32_COMMANDS),
         deliverable(options),
       ))
       .limit(1);
@@ -379,6 +380,43 @@ const commandRepository = {
         eq(commands.type, type),
         isNull(commands.canceledAt),
         ne(commandTargets.status, 'done'),
+      ))
+      .orderBy(desc(commandTargets.id))
+      .limit(1);
+
+    return result ?? null;
+  },
+
+  // Payloads of the commands of this type for the collars since `since`: { collarId, payload }
+  async findRecentPayloads(collarIds, type, since, tx = db) {
+    if (collarIds.length === 0) {
+      return [];
+    }
+
+    return tx
+      .select({ collarId: commandTargets.collarId, payload: commands.payload })
+      .from(commandTargets)
+      .innerJoin(commands, eq(commands.id, commandTargets.commandId))
+      .where(and(
+        inArray(commandTargets.collarId, collarIds),
+        eq(commands.type, type),
+        gte(commands.createdAt, since),
+      ));
+  },
+
+  // The latest target of this type for the collar, whatever its state (null if none)
+  async findLastTarget(collarId, type, tx = db) {
+    const [result] = await tx
+      .select({
+        ...targetWithCommand,
+        createdAt: commands.createdAt,
+        canceledAt: commands.canceledAt,
+      })
+      .from(commandTargets)
+      .innerJoin(commands, eq(commands.id, commandTargets.commandId))
+      .where(and(
+        eq(commandTargets.collarId, collarId),
+        eq(commands.type, type),
       ))
       .orderBy(desc(commandTargets.id))
       .limit(1);

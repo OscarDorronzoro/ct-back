@@ -12,6 +12,7 @@ import startNdviSyncJob from './modules/environment/ndviSync.job';
 import startCategoryRulesJob from './modules/livestock/categoryRules.job';
 import startDwRefreshJob from './modules/analytics/dwRefresh.job';
 import startDeliverNotificationsJob from './modules/notifications/deliverNotifications.job';
+import startResendMissingJob from './modules/telemetry/resendMissing.job';
 
 const API_PORT = Number(process.env.PORT) || 3000;
 const API_HOST = process.env.HOST || 'localhost';
@@ -33,6 +34,7 @@ const JOBS = {
   categoryRules: startCategoryRulesJob,
   dwRefresh: startDwRefreshJob,
   deliverNotifications: startDeliverNotificationsJob,
+  resendMissing: startResendMissingJob,
 };
 
 // All of them, or the ones in JOBS (comma separated names): the e2e tests of the frontend start

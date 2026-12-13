@@ -18,7 +18,7 @@ const MAX_VOLTAGE = 5;
 const COLUMN_FIELDS = [
   'collarId', 'latitude', 'longitude', 'recordedAt', 'type', 'integrity', 'raw', 'seq',
   'speed', 'altitude', 'satellitesCount', 'hdop', 'rssi', 'snr', 'voltage', 'crc', 'queueFree',
-  'relay',
+  'relay', 'retransmit',
 ];
 
 export function hasPosition(type) {
@@ -147,6 +147,11 @@ export function buildRawRfMessage(body, gatewayId) {
     Object.entries(body)
       .filter(([key, value]) => !COLUMN_FIELDS.includes(key) && isPrimitive(value)),
   );
+
+  // Sent again on a resend command (resend.service): kept with the rest
+  if (Number.isInteger(body.retransmit?.ageS)) {
+    data.retransmitAgeS = body.retransmit.ageS;
+  }
 
   if (typeof data.mac === 'string') {
     data.mac = data.mac.toLowerCase().replace(/[:-]/g, '');

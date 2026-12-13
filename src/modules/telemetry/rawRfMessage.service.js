@@ -13,6 +13,11 @@ import {
 } from './zoneEvents.util';
 import firmwareRepository from '../devices/firmware.repository';
 import commandRepository from '../devices/command.repository';
+import fenceProgramService from '../fences/fenceProgram.service';
+import fenceProgramRepository from '../fences/fenceProgram.repository';
+import {
+  EXT_TYPES, decodeProgramStatus, decodeFenceEvent,
+} from '../fences/fenceMessages.util';
 import { isBoardVersion, DEFAULT_BOARD_VERSION } from '../devices/board.constants';
 
 import logger from '../../shared/utils/logger';
@@ -74,6 +79,7 @@ async function loadEventState(collarIds, cowIds, tx) {
 
   const fieldByCow = new Map(lastField.map((e) => [e.cowId, e]));
   const exclusionByCow = new Map(lastExclusion.map((e) => [e.cowId, e]));
+  const programCows = await fenceProgramRepository.findCowsWithProgram(cowIds, tx);
 
   return {
     sleep: new Map(lastSleep.map((e) => [e.collarId, e.eventTypeId])),
@@ -87,6 +93,11 @@ async function loadEventState(collarIds, cowIds, tx) {
     ])),
     // Zone status of the last position of each collar in this batch (the "previous" of the next)
     zoneStatus: new Map(),
+    // Program state reported in this batch (extended 2), per collar
+    program: new Map(),
+    // Cows in a group with a fence program: their collar confirms the exits (extended 3), the
+    // zones are not checked with the positions
+    programCows: new Set(programCows),
   };
 }
 
@@ -98,7 +109,7 @@ async function processZoneEvents(position, status, prevPosition, state, tx) {
   state.zoneStatus.set(collarId, status);
 
   // Two positions in a row of the same cow (not the first one, nor one from another cow)
-  if (!cowId || !prevPosition || prevPosition.cowId !== cowId) {
+  if (!cowId || !prevPosition || prevPosition.cowId !== cowId || state.programCows.has(cowId)) {
     return;
   }
 
@@ -192,6 +203,50 @@ function diagProblemEvents(data) {
   return [];
 }
 
+// Events of an extended message: the fence program (subtypes 2 and 3) or, for the rest, as they
+// come. A program the collar doesn't have to have is sent again (fenceProgramService).
+async function extEvents(data, collar, state, tx) {
+  if (data.extType === EXT_TYPES.PROGRAM_STATUS) {
+    const status = decodeProgramStatus(data.extData);
+    if (status) {
+      state.program.set(collar.id, status);
+      await fenceProgramService.statusReported(collar.id, status, tx);
+      return [{ eventTypeId: EVENT_TYPES.PROGRAM_STATUS, metadata: status }];
+    }
+  }
+
+  if (data.extType === EXT_TYPES.FENCE_EVENT) {
+    const event = decodeFenceEvent(data.extData);
+    if (event) {
+      // The fence is numbered in the program the collar has: the one it reported last
+      let program = state.program.get(collar.id);
+      if (!program) {
+        const last = await fenceProgramRepository.findLastStatuses(
+          [collar.id],
+          EVENT_TYPES.PROGRAM_STATUS,
+          tx,
+        );
+        program = last.get(collar.id)?.metadata ?? null;
+      }
+      const fenceName = event.fence === null
+        ? null
+        : await fenceProgramService.fenceName(program?.group, program?.version, event.fence, tx);
+
+      return [{
+        eventTypeId: event.event === 'exit' ? EVENT_TYPES.FENCE_EXIT : EVENT_TYPES.FENCE_RETURN,
+        metadata: {
+          ...event, group: program?.group ?? null, version: program?.version ?? null, fenceName,
+        },
+      }];
+    }
+  }
+
+  return [{
+    eventTypeId: EVENT_TYPES.EXT_MESSAGE,
+    metadata: { extType: data.extType, extData: data.extData },
+  }];
+}
+
 // Events derived from a message of a known collar
 async function processEvents(raw, collar, state, tx) {
   const data = raw.data ?? {};
@@ -222,12 +277,8 @@ async function processEvents(raw, collar, state, tx) {
       found.push(...diagProblemEvents(data));
       break;
 
-    // No subtypes defined yet: stored as they come
     case MESSAGE_TYPES.EXT:
-      found.push({
-        eventTypeId: EVENT_TYPES.EXT_MESSAGE,
-        metadata: { extType: data.extType, extData: data.extData },
-      });
+      found.push(...await extEvents(data, collar, state, tx));
       break;
 
     case MESSAGE_TYPES.OTA:

@@ -1,7 +1,9 @@
 class AppError extends Error {
-  constructor(code, httpStatus = 400, message = code) {
+  // details: more fields for the response (e.g. the issues of a program that can't be published)
+  constructor(code, httpStatus = 400, message = code, details = null) {
     super(message);
 
+    this.details = details;
     this.name = 'AppError';
     this.code = code;
     this.httpStatus = httpStatus;

@@ -7,9 +7,12 @@ import validate from '../../shared/middleware/validate.middleware';
 import { commandResultsBody, commandPollBody } from '../devices/command.validator';
 import { firmwareCodeParams, firmwareDownloadQuery } from '../devices/firmware.validator';
 import rawRfMessageValidator, { rawRfMessageListQuery } from './rawRfMessage.validator';
+import fenceProgramController from '../fences/fenceProgram.controller';
+import { programFileParams } from '../fences/fenceProgram.validator';
 
 const rfRouter = Router();
 const rawRfMessageController = rawRfMsgController();
+const programController = fenceProgramController();
 
 rfRouter
   .get('/', authenticateUser, validate({ query: rawRfMessageListQuery }), rawRfMessageController.get)
@@ -31,6 +34,12 @@ rfRouter
     gatewayAuth,
     validate({ params: firmwareCodeParams, query: firmwareDownloadQuery }),
     rawRfMessageController.getFirmware,
+  )
+  .get(
+    '/programs/:group/:version',
+    gatewayAuth,
+    validate({ params: programFileParams }),
+    programController.getFile,
   );
 
 export default rfRouter;

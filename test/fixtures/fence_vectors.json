@@ -1,0 +1,432 @@
+{
+ "program": {
+  "version": 7,
+  "group": 1,
+  "tzMin": -180,
+  "defaultFence": 0,
+  "zones": [
+   {
+    "points": [
+     [
+      -32.96,
+      -61.2
+     ],
+     [
+      -32.96,
+      -61.195
+     ],
+     [
+      -32.964,
+      -61.195
+     ],
+     [
+      -32.964,
+      -61.2
+     ]
+    ]
+   },
+   {
+    "points": [
+     [
+      -32.96,
+      -61.195
+     ],
+     [
+      -32.96,
+      -61.19
+     ],
+     [
+      -32.964,
+      -61.19
+     ],
+     [
+      -32.964,
+      -61.195
+     ]
+    ]
+   },
+   {
+    "points": [
+     [
+      -32.964,
+      -61.196
+     ],
+     [
+      -32.964,
+      -61.194
+     ],
+     [
+      -32.97,
+      -61.194
+     ],
+     [
+      -32.97,
+      -61.196
+     ]
+    ]
+   },
+   {
+    "points": [
+     [
+      -32.97,
+      -61.197
+     ],
+     [
+      -32.97,
+      -61.193
+     ],
+     [
+      -32.972,
+      -61.193
+     ],
+     [
+      -32.972,
+      -61.197
+     ]
+    ]
+   }
+  ],
+  "fences": [
+   [
+    0,
+    1
+   ],
+   [
+    0
+   ],
+   [
+    1
+   ],
+   [
+    3
+   ],
+   [
+    2
+   ]
+  ],
+  "rules": [
+   {
+    "kind": "daily",
+    "fence": 1,
+    "from": "08:00",
+    "to": "14:00"
+   },
+   {
+    "kind": "daily",
+    "fence": 2,
+    "from": "14:00",
+    "to": "18:00",
+    "transitionMin": 20
+   },
+   {
+    "kind": "daily",
+    "fence": 3,
+    "from": "18:00",
+    "to": "19:30",
+    "transitionMin": 30,
+    "corridor": 4
+   },
+   {
+    "kind": "weekdays",
+    "fence": 2,
+    "days": [
+     0
+    ],
+    "from": "08:00",
+    "to": "14:00"
+   },
+   {
+    "kind": "cycle",
+    "fence": 1,
+    "start": "2026-12-01",
+    "length": 7,
+    "fromDay": 3,
+    "toDay": 3,
+    "from": "22:00",
+    "to": "06:00"
+   },
+   {
+    "kind": "dates",
+    "fence": 3,
+    "fromDate": "2026-12-25",
+    "toDate": "2026-12-25"
+   }
+  ]
+ },
+ "hex": "43565031000701ff4c0004050600000004ffcdb500ffa29dc000000000000001f4fe7001f4fe70000004ffcdb500ffa29fb400000000000001f4fe7001f4fe70000004ffcdb370ffa29f5000000000000000c8fda800c8fda8000004ffcdb118ffa29eec0000000000000190ff380190ff3800000000000300000001000000020000000800000004000101e003480000ff000000000000000002034804380014ff00000000000000000304380492001e0400000000000000010201e003480000ff000100000000000301052801680000ff0009de070303000403000000000000ff0009f609f60000",
+ "sha256": "3e98ef293e0d95b593216f63040009b014627da3b34830b64af1f575483e1452",
+ "cases": [
+  {
+   "time": "2026-12-11T05:00:00-03:00",
+   "unix": 1796976000,
+   "local": 219128400,
+   "expected": {
+    "fence": 0,
+    "rule": 255,
+    "transition": false,
+    "toFence": 255,
+    "corridor": 255,
+    "toRule": 255,
+    "startLocal": 0,
+    "endLocal": 0,
+    "progress": 1.0
+   }
+  },
+  {
+   "time": "2026-12-11T08:00:00-03:00",
+   "unix": 1796986800,
+   "local": 219139200,
+   "expected": {
+    "fence": 1,
+    "rule": 0,
+    "transition": false,
+    "toFence": 255,
+    "corridor": 255,
+    "toRule": 255,
+    "startLocal": 0,
+    "endLocal": 0,
+    "progress": 1.0
+   }
+  },
+  {
+   "time": "2026-12-11T13:39:59-03:00",
+   "unix": 1797007199,
+   "local": 219159599,
+   "expected": {
+    "fence": 1,
+    "rule": 0,
+    "transition": false,
+    "toFence": 255,
+    "corridor": 255,
+    "toRule": 255,
+    "startLocal": 0,
+    "endLocal": 0,
+    "progress": 1.0
+   }
+  },
+  {
+   "time": "2026-12-11T13:40:00-03:00",
+   "unix": 1797007200,
+   "local": 219159600,
+   "expected": {
+    "fence": 1,
+    "rule": 0,
+    "transition": true,
+    "toFence": 2,
+    "corridor": 255,
+    "toRule": 1,
+    "startLocal": 219159600,
+    "endLocal": 219160800,
+    "progress": 0.0
+   }
+  },
+  {
+   "time": "2026-12-11T13:50:00-03:00",
+   "unix": 1797007800,
+   "local": 219160200,
+   "expected": {
+    "fence": 1,
+    "rule": 0,
+    "transition": true,
+    "toFence": 2,
+    "corridor": 255,
+    "toRule": 1,
+    "startLocal": 219159600,
+    "endLocal": 219160800,
+    "progress": 0.5
+   }
+  },
+  {
+   "time": "2026-12-11T14:00:00-03:00",
+   "unix": 1797008400,
+   "local": 219160800,
+   "expected": {
+    "fence": 2,
+    "rule": 1,
+    "transition": false,
+    "toFence": 255,
+    "corridor": 255,
+    "toRule": 255,
+    "startLocal": 0,
+    "endLocal": 0,
+    "progress": 1.0
+   }
+  },
+  {
+   "time": "2026-12-11T17:30:00-03:00",
+   "unix": 1797021000,
+   "local": 219173400,
+   "expected": {
+    "fence": 2,
+    "rule": 1,
+    "transition": true,
+    "toFence": 3,
+    "corridor": 4,
+    "toRule": 2,
+    "startLocal": 219173400,
+    "endLocal": 219175200,
+    "progress": 0.0
+   }
+  },
+  {
+   "time": "2026-12-11T17:45:00-03:00",
+   "unix": 1797021900,
+   "local": 219174300,
+   "expected": {
+    "fence": 2,
+    "rule": 1,
+    "transition": true,
+    "toFence": 3,
+    "corridor": 4,
+    "toRule": 2,
+    "startLocal": 219173400,
+    "endLocal": 219175200,
+    "progress": 0.5
+   }
+  },
+  {
+   "time": "2026-12-11T18:00:00-03:00",
+   "unix": 1797022800,
+   "local": 219175200,
+   "expected": {
+    "fence": 3,
+    "rule": 2,
+    "transition": false,
+    "toFence": 255,
+    "corridor": 255,
+    "toRule": 255,
+    "startLocal": 0,
+    "endLocal": 0,
+    "progress": 1.0
+   }
+  },
+  {
+   "time": "2026-12-11T19:30:00-03:00",
+   "unix": 1797028200,
+   "local": 219180600,
+   "expected": {
+    "fence": 0,
+    "rule": 255,
+    "transition": false,
+    "toFence": 255,
+    "corridor": 255,
+    "toRule": 255,
+    "startLocal": 0,
+    "endLocal": 0,
+    "progress": 1.0
+   }
+  },
+  {
+   "time": "2026-12-13T09:00:00-03:00",
+   "unix": 1797163200,
+   "local": 219315600,
+   "expected": {
+    "fence": 2,
+    "rule": 3,
+    "transition": false,
+    "toFence": 255,
+    "corridor": 255,
+    "toRule": 255,
+    "startLocal": 0,
+    "endLocal": 0,
+    "progress": 1.0
+   }
+  },
+  {
+   "time": "2026-12-04T23:00:00-03:00",
+   "unix": 1796436000,
+   "local": 218588400,
+   "expected": {
+    "fence": 1,
+    "rule": 4,
+    "transition": false,
+    "toFence": 255,
+    "corridor": 255,
+    "toRule": 255,
+    "startLocal": 0,
+    "endLocal": 0,
+    "progress": 1.0
+   }
+  },
+  {
+   "time": "2026-12-05T03:00:00-03:00",
+   "unix": 1796450400,
+   "local": 218602800,
+   "expected": {
+    "fence": 1,
+    "rule": 4,
+    "transition": false,
+    "toFence": 255,
+    "corridor": 255,
+    "toRule": 255,
+    "startLocal": 0,
+    "endLocal": 0,
+    "progress": 1.0
+   }
+  },
+  {
+   "time": "2026-12-05T06:00:00-03:00",
+   "unix": 1796461200,
+   "local": 218613600,
+   "expected": {
+    "fence": 0,
+    "rule": 255,
+    "transition": false,
+    "toFence": 255,
+    "corridor": 255,
+    "toRule": 255,
+    "startLocal": 0,
+    "endLocal": 0,
+    "progress": 1.0
+   }
+  },
+  {
+   "time": "2026-12-25T10:00:00-03:00",
+   "unix": 1798203600,
+   "local": 220356000,
+   "expected": {
+    "fence": 3,
+    "rule": 5,
+    "transition": false,
+    "toFence": 255,
+    "corridor": 255,
+    "toRule": 255,
+    "startLocal": 0,
+    "endLocal": 0,
+    "progress": 1.0
+   }
+  },
+  {
+   "time": "2026-12-24T23:50:00-03:00",
+   "unix": 1798167000,
+   "local": 220319400,
+   "expected": {
+    "fence": 0,
+    "rule": 255,
+    "transition": false,
+    "toFence": 255,
+    "corridor": 255,
+    "toRule": 255,
+    "startLocal": 0,
+    "endLocal": 0,
+    "progress": 1.0
+   }
+  },
+  {
+   "time": "2026-12-26T00:00:00-03:00",
+   "unix": 1798254000,
+   "local": 220406400,
+   "expected": {
+    "fence": 1,
+    "rule": 4,
+    "transition": false,
+    "toFence": 255,
+    "corridor": 255,
+    "toRule": 255,
+    "startLocal": 0,
+    "endLocal": 0,
+    "progress": 1.0
+   }
+  }
+ ]
+}
