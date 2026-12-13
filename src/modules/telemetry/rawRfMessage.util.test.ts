@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 
 import {
   buildRawRfMessage, checkLocation, computeSignalStrength, collarSignal, batteryLevel,
+  positionAccuracy,
 } from './rawRfMessage.util';
 import { EVENT_TYPES, INVALID_REASONS } from './rf.constants';
 
@@ -152,6 +153,36 @@ describe('collarSignal', () => {
       rssi: -90, snr: 5, relayId: 1, relayFreqErr: -1340, relayDelayMs: 2140, data: null,
     });
     expect(collarSignal(row)).toEqual({ rssi: -118, snr: -9.5 });
+  });
+});
+
+describe('positionAccuracy', () => {
+  // As stored: accuracy and qualityCode go to `data`
+  const fix = (fields: Record<string, unknown>) => buildRawRfMessage(
+    { ...position, hdop: null, ...fields },
+    3,
+  );
+
+  it('takes the accuracy the collar sent (firmware 6)', () => {
+    expect(positionAccuracy(fix({ accuracy: 3.5 }), 6)).toBe(3.5);
+    // Over the HDOP, and whatever the firmware the server knows
+    expect(positionAccuracy(fix({ accuracy: 7, hdop: 2 }), 5)).toBe(7);
+  });
+
+  it('reads a quality code by the firmware of the collar', () => {
+    // Firmware 6: 0.5 m steps up to 20 m, then 4 m steps; 63 is unknown
+    expect(positionAccuracy(fix({ qualityCode: 16 }), 6)).toBe(8);
+    expect(positionAccuracy(fix({ qualityCode: 45 }), 6)).toBe(40);
+    expect(positionAccuracy(fix({ qualityCode: 63 }), 6)).toBeNull();
+    // Older ones: HDOP × 10, 0 is no HDOP
+    expect(positionAccuracy(fix({ qualityCode: 16 }), 5)).toBe(8);
+    expect(positionAccuracy(fix({ qualityCode: 16 }), null)).toBe(8);
+    expect(positionAccuracy(fix({ qualityCode: 0 }), 5)).toBeNull();
+  });
+
+  it('estimates it from the HDOP without them, and is null without anything', () => {
+    expect(positionAccuracy(buildRawRfMessage(position, 3), 5)).toBe(6);
+    expect(positionAccuracy(fix({}), 6)).toBeNull();
   });
 });
 

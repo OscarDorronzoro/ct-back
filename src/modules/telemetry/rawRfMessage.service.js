@@ -27,6 +27,7 @@ import {
 } from './rf.constants';
 import {
   buildRawRfMessage, hasPosition, computeSignalStrength, collarSignal, batteryLevel,
+  positionAccuracy,
 } from './rawRfMessage.util';
 
 const KNOWN_TYPES = Object.values(MESSAGE_TYPES).filter((t) => t !== MESSAGE_TYPES.UNKNOWN);
@@ -452,11 +453,11 @@ const rawRfMessageService = {
             position.location = raw.location;
             position.recordedAt = raw.recordedAt;
 
-            // accuracyMeters ≈ hdop × UERE (user equivalent range error)
-            // UERE depends on the hardware
-            const UERE = 5;
-            if (raw.hdop) {
-              position.accuracy = raw.hdop * UERE;
+            // The firmware reported in this batch counts (a boot before the position)
+            const firmwareCode = eventState.firmware.get(collar.id)?.code ?? collar.firmwareCode;
+            const accuracy = positionAccuracy(raw, firmwareCode);
+            if (accuracy !== null) {
+              position.accuracy = accuracy;
             }
 
             const signal = collarSignal(raw);

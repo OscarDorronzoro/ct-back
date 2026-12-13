@@ -40,6 +40,11 @@ const fields = {
   satellitesCount: z.number().int().nonnegative().nullish(),
 
   hdop: z.number().finite().nonnegative().nullish(),
+  // Estimated error of the fix in meters (firmware >= 6), or its 6-bit code when the gateway didn't
+  // know the firmware of the collar (positionAccuracy). Stored in `data`.
+  accuracy: z.number().finite().nonnegative().nullish(),
+  qualityCode: z.number().int().min(0).max(63)
+    .nullish(),
   rssi: z.number().finite().nullish(),
   snr: z.number().finite().nullish(),
   voltage: z.number().finite().nullish(),

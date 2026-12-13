@@ -267,6 +267,33 @@ describe('processing of positions', () => {
     ]);
     expect(await query('SELECT id FROM positions')).toHaveLength(2);
   });
+
+  it('takes the accuracy of the collar, or reads its quality code by the firmware it reported', async () => {
+    const step = (n: number) => ({ latitude: IN_FIELD.latitude + n * 0.0005, hdop: null });
+    await receive(
+      // The collar hasn't reported its firmware: HDOP × 10
+      message(0, { ...step(0), qualityCode: 16 }),
+      message(3, {
+        type: 'boot', fw: 6, latitude: null, longitude: null, hdop: null,
+      }),
+      // The boot of the same batch already counts: the accuracy code of firmware 6
+      message(4, { ...step(1), qualityCode: 45 }),
+      message(7, { ...step(2), qualityCode: 63 }),
+      message(10, { ...step(3), accuracy: 3.5 }),
+      message(13, { ...step(4), hdop: 1.1 }),
+    );
+    await process();
+
+    const accuracies = await query<{ accuracy: number | null }>(
+      'SELECT accuracy FROM positions ORDER BY recorded_at',
+    );
+    expect(accuracies.map((p) => p.accuracy)).toEqual([8, 40, null, 3.5, 5.5]);
+  });
+
+  it('rejects a quality code out of its 6 bits', async () => {
+    const res = await setup.gateway.send(message(0, { qualityCode: 64 }));
+    expect(res.status).toBe(400);
+  });
 });
 
 describe('two gateways', () => {

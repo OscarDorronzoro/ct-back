@@ -1299,6 +1299,11 @@ Autenticación vía api key. Requerida mediante autenticación de gateway.
 - `type`: `pos`, `sleep`, `boot`, `diag`, `ack`, `join`, `ota`, `ext` o `unknown`. Sin `type`: gateway anterior a los tipos de mensaje (posición).
 - `integrity`: `ok`, `repaired`, `bad` o `none`.
 - `raw`, `seq`, `rssi`, `snr`, `voltage`, `hdop`.
+- `accuracy` (firmware 6: error estimado del fix en metros) o `qualityCode` (0..63, cuando el gateway
+  no conoce el firmware del collar): se guardan en `data`. La precisión de la posición
+  (`positions.accuracy`) sale de `accuracy`; si no, de `qualityCode` según el firmware que informó el
+  collar (6 o más: pasos de 0,5 m hasta 20 m y luego de 4 m, 63 = desconocida; antes: HDOP × 10); si
+  no, del `hdop` (HDOP × 5 m).
 - Campos propios de cada tipo (`sleepMin`, `fw`, `gpsLink`, `ackCmd`, `mac`, `otaResult`, ...): se guardan en `data`.
 - `relay`: solo si el mensaje llegó reenviado por un repetidor (ver abajo).
 - `retransmit`: `{ "ageS": 412 }` si el collar lo volvió a transmitir por un comando `resend`

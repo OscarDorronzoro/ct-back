@@ -25,6 +25,35 @@ export function hasPosition(type) {
   return !type || type === MESSAGE_TYPES.POS || type === MESSAGE_TYPES.SLEEP;
 }
 
+// Estimated error (m, 1 sigma) of a position. Firmware >= 6 sends it (`accuracy`); older ones, the
+// HDOP. `qualityCode`: the gateway didn't know the firmware of the collar, and its code (the one
+// reported last) decides how to read it: the 6-bit accuracy code of firmware 6 (63: unknown) or
+// the HDOP × 10 of the older ones. null: no estimate.
+const UERE = 5; // user equivalent range error (m), of the GPS of the collar
+const ACCURACY_MIN_FW = 6;
+const UNKNOWN_QUALITY = 63;
+
+export function positionAccuracy(raw, firmwareCode) {
+  const { accuracy, qualityCode } = raw.data ?? {};
+
+  if (Number.isFinite(accuracy) && accuracy >= 0) {
+    return accuracy;
+  }
+
+  if (Number.isInteger(qualityCode)) {
+    if ((firmwareCode ?? 0) >= ACCURACY_MIN_FW) {
+      if (qualityCode >= UNKNOWN_QUALITY) {
+        return null;
+      }
+      // 0.5 m steps up to 20 m, then 4 m steps
+      return qualityCode < 40 ? qualityCode * 0.5 : 20 + (qualityCode - 40) * 4;
+    }
+    return qualityCode > 0 ? (qualityCode / 10) * UERE : null;
+  }
+
+  return raw.hdop ? raw.hdop * UERE : null;
+}
+
 function isPrimitive(value) {
   return value === null || ['string', 'number', 'boolean'].includes(typeof value);
 }
