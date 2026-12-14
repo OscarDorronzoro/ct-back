@@ -1,5 +1,7 @@
 import collarRepository from './collar.repository';
 import collarService from './collar.service';
+import cowService from '../livestock/cow.service';
+import cowRepository from '../livestock/cow.repository';
 import eventRepository from '../telemetry/event.repository';
 import { EVENT_TYPE_NAMES } from '../telemetry/rf.constants';
 
@@ -15,8 +17,23 @@ function collarController() {
           .json({ error: 'Collar not found' });
       }
 
+      // The cow that wears it now
+      const cow = await cowRepository.findByCurrentCollar(collarId);
+
       return res.status(200)
-        .json(collar);
+        .json({ ...collar, cow: cow && { id: cow.id, alias: cow.alias, earTag: cow.earTag } });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
+  async function putCow(req, res, next) {
+    try {
+      const { collarId } = req.validated.params;
+      const cow = await cowService.setCollarCow(collarId, req.validated.body.cowId, req.user.sub);
+
+      return res.status(200)
+        .json({ cow: cow && { id: cow.id, alias: cow.alias, earTag: cow.earTag } });
     } catch (err) {
       return next(err);
     }
@@ -111,6 +128,7 @@ function collarController() {
 
   return {
     get,
+    putCow,
     getEvents,
     getAll,
     post,

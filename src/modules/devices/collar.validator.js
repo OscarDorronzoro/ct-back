@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import firmwareVersion from './firmwareVersion.util';
-import { idParams, optionalField } from '../../shared/validation/common';
+import { id, idParams, optionalField } from '../../shared/validation/common';
 
 export const collarParams = idParams('collarId');
 
@@ -9,6 +9,11 @@ export const collarParams = idParams('collarId');
 export const collarEventsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200)
     .default(50),
+});
+
+// PUT /api/collars/:collarId/cow: the cow that wears it, or null (none)
+export const collarCowBody = z.object({
+  cowId: id.nullable(),
 });
 
 // Editable fields; empty ones are left as they are

@@ -42,6 +42,19 @@ const cowRepository = {
     return result ?? null;
   },
 
+  // The cow that wears a collar now, or null
+  async findByCurrentCollar(collarId, tx = db) {
+    const [result] = await tx
+      .select()
+      .from(cows)
+      .where(and(
+        eq(cows.currentCollarId, collarId),
+        isNull(cows.deletedAt),
+      ));
+
+    return result ?? null;
+  },
+
   async create(cow, tx = db) {
     const [created] = await tx
       .insert(cows)

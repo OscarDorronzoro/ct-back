@@ -352,6 +352,28 @@ const cowService = {
       return cow;
     });
   },
+
+  // The cow that wears a collar, chosen from the collar (cowId null: none). Like changing the
+  // collar of the cow: the cow that had it loses it, and the one that gets it loses its own.
+  async setCollarCow(collarId, cowId, userId) {
+    const collar = await collarRepository.findById(collarId);
+    if (!collar) {
+      throw new AppError('COLLAR_NOT_FOUND', 404);
+    }
+
+    const current = await cowRepository.findByCurrentCollar(collarId);
+    if ((current?.id ?? null) === cowId) {
+      return current;
+    }
+
+    const updatedAt = new Date();
+    if (cowId === null) {
+      await cowService.update(current.id, { currentCollarId: null, updatedAt }, { userId });
+      return null;
+    }
+
+    return cowService.update(cowId, { currentCollarId: collarId, updatedAt }, { userId });
+  },
 };
 
 export default cowService;

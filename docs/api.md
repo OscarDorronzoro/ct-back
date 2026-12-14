@@ -356,7 +356,8 @@ Obtiene un collar por su identificador.
 
 #### Response
 
-Devuelve los datos del collar solicitado.
+Devuelve los datos del collar solicitado, con la vaca que lo lleva puesto (`cow`: `id`, `alias`,
+`earTag`, o `null`).
 
 #### Status
 
@@ -437,6 +438,31 @@ Devuelve el collar actualizado. Incluye `params`: la última configuración conf
 - 400 Bad Request: datos inválidos o incompletos.
 - 404 Not Found: el collar no existe.
 - 500 Internal Server Error: error al actualizar el collar.
+
+### PUT /api/collars/:id/cow
+
+Cambia la vaca que lleva puesto el collar, desde el collar (por ejemplo, para sacarlo a reparar).
+Requiere `cows:assignCollar`, como cambiar el collar desde la vaca, y hace lo mismo: la vaca que lo
+tenía lo pierde y la que lo recibe pierde el suyo; queda en el historial de asignaciones y se
+sincroniza su vallado programado.
+
+#### Request
+
+```json
+{ "cowId": 8 }
+```
+
+`cowId`: la vaca, o `null` para dejarlo sin vaca.
+
+#### Response
+
+`{ "cow": { "id": 8, "alias": "Aurora", "earTag": "A-1" } }`, o `{ "cow": null }`.
+
+#### Errores
+
+- 400 Bad Request: `cowId` falta o no es un id.
+- 403 Forbidden
+- 404 Not Found: `COLLAR_NOT_FOUND` o `COW_NOT_FOUND`.
 
 ### DELETE /api/collars/:id
 

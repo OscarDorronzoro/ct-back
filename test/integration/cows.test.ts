@@ -51,3 +51,47 @@ describe('birth date', () => {
     expect((await client.get(`/api/cows/${id}`)).body.category.name).toBe('Vaquillona');
   });
 });
+
+describe('collar of a cow, from the collar', () => {
+  it('assigns it, moves it to another cow and takes it off', async () => {
+    const { client } = await loggedIn('tito', ['technician']);
+    const { client: manager } = await loggedIn('ana', ['manager']);
+    const { collar } = (await client.post('/api/collars', { code: 12 })).body;
+    const other = (await client.post('/api/collars', { code: 13 })).body.collar;
+    const aurora = (await manager.post('/api/cows', { alias: 'Aurora' })).body.cow;
+    const bruma = (await manager.post('/api/cows', { alias: 'Bruma', currentCollarId: other.id })).body.cow;
+    const collarOf = async (cowId: number) => (await client.get(`/api/cows/${cowId}`)).body.collar?.code ?? null;
+
+    const assigned = await client.put(`/api/collars/${collar.id}/cow`, { cowId: aurora.id });
+    expect(assigned.status).toBe(200);
+    expect(assigned.body.cow).toMatchObject({ id: aurora.id, alias: 'Aurora' });
+    expect((await client.get(`/api/collars/${collar.id}`)).body.cow).toMatchObject({ id: aurora.id });
+    expect(await collarOf(aurora.id)).toBe(12);
+
+    // Bruma gets it: Aurora loses it, and Bruma her own
+    await client.put(`/api/collars/${collar.id}/cow`, { cowId: bruma.id });
+    expect(await collarOf(aurora.id)).toBeNull();
+    expect(await collarOf(bruma.id)).toBe(12);
+    expect((await client.get(`/api/collars/${other.id}`)).body.cow).toBeNull();
+
+    const removed = await client.put(`/api/collars/${collar.id}/cow`, { cowId: null });
+    expect(removed.body.cow).toBeNull();
+    expect(await collarOf(bruma.id)).toBeNull();
+    expect((await client.get(`/api/collars/${collar.id}`)).body.cow).toBeNull();
+
+    // The history of the collar keeps both
+    const history = await query('SELECT cow_id FROM cow_collar_assignments WHERE collar_id = $1 ORDER BY id', [collar.id]);
+    expect(history.map((h) => h.cow_id)).toEqual([aurora.id, bruma.id]);
+  });
+
+  it('needs the permission to change the collar of a cow, and existing collar and cow', async () => {
+    const { client } = await loggedIn('tito', ['technician']);
+    const { client: viewer } = await loggedIn('vera', ['viewer']);
+    const { collar } = (await client.post('/api/collars', { code: 12 })).body;
+
+    expect((await viewer.put(`/api/collars/${collar.id}/cow`, { cowId: null })).status).toBe(403);
+    expect((await client.put(`/api/collars/${collar.id}/cow`, { cowId: 999 })).status).toBe(404);
+    expect((await client.put('/api/collars/999/cow', { cowId: null })).status).toBe(404);
+    expect((await client.put(`/api/collars/${collar.id}/cow`, {})).status).toBe(400);
+  });
+});

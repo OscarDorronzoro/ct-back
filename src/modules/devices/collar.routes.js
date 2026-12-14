@@ -4,7 +4,9 @@ import collarController from './collar.controller';
 
 import authorize from '../identity/authorize.middleware';
 import validate from '../../shared/middleware/validate.middleware';
-import { collarParams, collarBody, collarEventsQuery } from './collar.validator';
+import {
+  collarParams, collarBody, collarCowBody, collarEventsQuery,
+} from './collar.validator';
 
 const collarRouter = Router();
 const controller = collarController();
@@ -26,6 +28,13 @@ collarRouter
     authorize('collars:write'),
     validate({ params: collarParams, body: collarBody }),
     controller.put,
+  )
+  // Who wears it: the same permission as changing the collar of a cow
+  .put(
+    '/:collarId/cow',
+    authorize('cows:assignCollar'),
+    validate({ params: collarParams, body: collarCowBody }),
+    controller.putCow,
   )
   .delete('/:collarId', authorize('collars:write'), validate({ params: collarParams }), controller.del);
 
