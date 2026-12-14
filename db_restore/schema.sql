@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict WWWKgCEZ8AqBvfIRMNgow9mIctF35kU0N6j8lubW49MDEEMzBrLkfgWElMOAUSP
+\restrict tzbti6kKYxqzjYzDdXgPH62VB0sNjx7bVnLqmB2MoDkY5wTiO4AXQpanHI0GKLW
 
 -- Dumped from database version 18.7 (Ubuntu 18.7-0ubuntu0.26.04.1)
 -- Dumped by pg_dump version 18.7 (Ubuntu 18.7-0ubuntu0.26.04.1)
@@ -663,7 +663,7 @@ CREATE TABLE public.commands (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     canceled_at timestamp with time zone,
     CONSTRAINT commands_target_check CHECK (((target)::text = ANY ((ARRAY['collars'::character varying, 'all'::character varying])::text[]))),
-    CONSTRAINT commands_type_check CHECK (((type)::text = ANY ((ARRAY['params'::character varying, 'resetParams'::character varying, 'diag'::character varying, 'reboot'::character varying, 'zone'::character varying, 'zoneClear'::character varying, 'ota'::character varying, 'otaCancel'::character varying, 'assignCode'::character varying])::text[])))
+    CONSTRAINT commands_type_check CHECK (((type)::text = ANY ((ARRAY['params'::character varying, 'resetParams'::character varying, 'diag'::character varying, 'reboot'::character varying, 'zone'::character varying, 'zoneClear'::character varying, 'ota'::character varying, 'otaCancel'::character varying, 'assignCode'::character varying, 'program'::character varying, 'resend'::character varying])::text[])))
 );
 
 
@@ -784,7 +784,7 @@ CREATE TABLE public.cows (
     current_collar_id integer,
     ear_tag character varying DEFAULT 'S/N'::character varying,
     alias character varying,
-    birth_date timestamp without time zone,
+    birth_date date,
     image_url text,
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
@@ -906,6 +906,71 @@ COMMENT ON COLUMN public.examinations.temperature IS '°C';
 --
 
 COMMENT ON COLUMN public.examinations.body_condition IS 'Body condition score, 1 (very thin) to 5 (obese)';
+
+
+--
+-- Name: fence_program_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fence_program_versions (
+    id integer NOT NULL,
+    group_id integer NOT NULL,
+    version integer NOT NULL,
+    definition jsonb NOT NULL,
+    file bytea NOT NULL,
+    size integer NOT NULL,
+    sha256 character(64) NOT NULL,
+    published_at timestamp with time zone DEFAULT now() NOT NULL,
+    published_by integer,
+    CONSTRAINT fence_program_versions_version_check CHECK (((version >= 1) AND (version <= 65535)))
+);
+
+
+--
+-- Name: TABLE fence_program_versions; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.fence_program_versions IS 'Published versions of a fence program: the file of the collars, immutable';
+
+
+--
+-- Name: COLUMN fence_program_versions.definition; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.fence_program_versions.definition IS 'What was published: zones (with their ids and points), fences and rules, by their index in the file';
+
+
+--
+-- Name: fence_program_versions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fence_program_versions ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.fence_program_versions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: fence_programs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fence_programs (
+    group_id integer NOT NULL,
+    draft jsonb NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_by integer
+);
+
+
+--
+-- Name: TABLE fence_programs; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.fence_programs IS 'Draft of the fence program of a group of cows (fences, rules, time zone)';
 
 
 --
@@ -1218,8 +1283,48 @@ CREATE TABLE public.raw_rf_messages (
     integrity character varying(16),
     raw character varying(128),
     seq smallint,
-    data jsonb
+    data jsonb,
+    relay_id smallint,
+    relay_rssi real,
+    relay_snr real,
+    relay_freq_err real,
+    relay_delay_ms integer
 );
+
+
+--
+-- Name: COLUMN raw_rf_messages.relay_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.raw_rf_messages.relay_id IS 'Repeater that forwarded the frame (1..255); null if heard directly';
+
+
+--
+-- Name: COLUMN raw_rf_messages.relay_rssi; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.raw_rf_messages.relay_rssi IS 'How the repeater heard the collar (rssi, snr: how the gateway heard the repeater)';
+
+
+--
+-- Name: COLUMN raw_rf_messages.relay_snr; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.raw_rf_messages.relay_snr IS 'How the repeater heard the collar (rssi, snr: how the gateway heard the repeater)';
+
+
+--
+-- Name: COLUMN raw_rf_messages.relay_freq_err; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.raw_rf_messages.relay_freq_err IS 'Frequency error of the collar seen by the repeater, Hz';
+
+
+--
+-- Name: COLUMN raw_rf_messages.relay_delay_ms; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.raw_rf_messages.relay_delay_ms IS 'Delay of the forward (recorded_at already discounts it)';
 
 
 --
@@ -1911,6 +2016,30 @@ ALTER TABLE ONLY public.examinations
 
 
 --
+-- Name: fence_program_versions fence_program_versions_group_id_version_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fence_program_versions
+    ADD CONSTRAINT fence_program_versions_group_id_version_key UNIQUE (group_id, version);
+
+
+--
+-- Name: fence_program_versions fence_program_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fence_program_versions
+    ADD CONSTRAINT fence_program_versions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: fence_programs fence_programs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fence_programs
+    ADD CONSTRAINT fence_programs_pkey PRIMARY KEY (group_id);
+
+
+--
 -- Name: firmwares firmwares_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2534,6 +2663,38 @@ ALTER TABLE ONLY public.examinations
 
 
 --
+-- Name: fence_program_versions fence_program_versions_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fence_program_versions
+    ADD CONSTRAINT fence_program_versions_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+
+--
+-- Name: fence_program_versions fence_program_versions_published_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fence_program_versions
+    ADD CONSTRAINT fence_program_versions_published_by_fkey FOREIGN KEY (published_by) REFERENCES public.users(id);
+
+
+--
+-- Name: fence_programs fence_programs_group_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fence_programs
+    ADD CONSTRAINT fence_programs_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE CASCADE;
+
+
+--
+-- Name: fence_programs fence_programs_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fence_programs
+    ADD CONSTRAINT fence_programs_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
 -- Name: firmwares firmwares_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2681,5 +2842,5 @@ ALTER TABLE ONLY public.zones
 -- PostgreSQL database dump complete
 --
 
-\unrestrict WWWKgCEZ8AqBvfIRMNgow9mIctF35kU0N6j8lubW49MDEEMzBrLkfgWElMOAUSP
+\unrestrict tzbti6kKYxqzjYzDdXgPH62VB0sNjx7bVnLqmB2MoDkY5wTiO4AXQpanHI0GKLW
 

@@ -1,4 +1,4 @@
--- Reference data of v1.4.0: what a new database needs besides schema.sql (the dump is schema only).
+-- Reference data of v2.1.0: what a new database needs besides schema.sql (the dump is schema only).
 -- New database: schema.sql, then this file, then deploy.sql (which adds the rows of later versions).
 
 INSERT INTO event_types (id, name) OVERRIDING SYSTEM VALUE VALUES
@@ -19,7 +19,10 @@ INSERT INTO event_types (id, name) OVERRIDING SYSTEM VALUE VALUES
   (15, 'exclusionExit'),
   (16, 'radioRecovered'),
   (17, 'configLost'),
-  (18, 'extMessage');
+  (18, 'extMessage'),
+  (19, 'programStatus'),
+  (20, 'fenceExit'),
+  (21, 'fenceReturn');
 
 INSERT INTO zone_types (id, name) OVERRIDING SYSTEM VALUE VALUES
   (1, 'general'),
@@ -94,3 +97,5 @@ SELECT setval(pg_get_serial_sequence('categories', 'id'), (SELECT max(id) FROM c
 GRANT USAGE ON SCHEMA public, dw TO ctapp;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public, dw TO ctapp;
 ALTER DEFAULT PRIVILEGES IN SCHEMA dw GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ctapp;
+-- As in production: a published version of a fence program is never changed
+REVOKE UPDATE ON fence_program_versions FROM ctapp;
