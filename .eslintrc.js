@@ -1,6 +1,5 @@
 const TEST_FILES = [
   '**/*.test.js', '**/*.test.ts', 'src/shared/testing/**', 'test/**', 'vitest.config.mts',
-  'vitest.integration.config.mts',
 ];
 
 module.exports = {

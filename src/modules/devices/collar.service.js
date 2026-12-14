@@ -68,8 +68,13 @@ const collarService = {
     });
   },
 
+  // null: there's no such collar (or it was deleted)
   async update(collarId, values) {
     return db.transaction(async (tx) => {
+      if (!await collarRepository.findById(collarId, tx)) {
+        return null;
+      }
+
       if (values.code !== undefined || values.mac) {
         await collarRepository.lockCodes(tx);
       }

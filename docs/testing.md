@@ -4,8 +4,10 @@ Tests unitarios con [Vitest](https://vitest.dev/), en backend y frontend. Cada t
 archivo que prueba (`x.test.ts` en el backend, `x.test.js` / `x.test.jsx` en el frontend).
 
 Los tests unitarios prueban la lógica que no depende de la base ni de servicios externos:
-validaciones, cálculos y componentes. Los de integración del backend (más abajo) prueban la API, el
-SQL y los jobs contra una base real.
+validaciones, cálculos y componentes. También las decisiones de un servicio cuando lo que usa se puede
+reemplazar por algo simple (un repositorio falso, `fetch` falso, una carpeta temporal). Los de
+integración del backend (más abajo) prueban la API, el SQL y los jobs contra una base real: lo que es
+sobre todo SQL se prueba ahí, no con mocks de la base.
 
 ## Ejecutar
 
@@ -16,11 +18,20 @@ SQL y los jobs contra una base real.
 | `npm run test:ui` | Frontend: los tests de componentes y hooks, sobre un DOM simulado. |
 | `npm run test:all` | Frontend: los dos grupos (lo que corre antes de versionar). |
 | `npm run test:e2e` | Frontend: los tests end-to-end en Chromium contra el backend real (necesita Docker y `../backend`). |
-| `npm run test:coverage` | Cobertura (solo backend). |
+| `npm run test:coverage` | Backend: cobertura de los unitarios y los de integración juntos (necesita Docker). |
 | `npm run test:integration` | Tests de integración del backend (necesita Docker). |
 
 En el backend, `npm run release` corre lint, typecheck y tests antes de versionar, y se detiene si
-alguno falla.
+alguno falla. Los dos grupos están en `vitest.config.mts` como proyectos (`unit` e `integration`):
+`npm test` corre `--project unit` y `npm run test:integration` corre `--project integration`.
+
+### Cobertura del backend
+
+Con `npm run test:coverage` (diciembre de 2026): 85,7 % de las líneas y 80,8 % de las ramas entre
+los dos grupos. Los unitarios solos cubren el 27 %: casi toda la lógica pura (`*.util`, validators,
+middlewares) está por encima del 90 %, y los repositorios, controllers y rutas quedan para los de
+integración. Lo que queda sin cubrir son sobre todo los jobs (solo programan el cron y llaman a un
+servicio que sí está probado), `bootstrap`, `server` y `config`.
 
 ## Backend
 
@@ -66,6 +77,9 @@ TypeScript, entorno Node. En `src/`:
 | `modules/environment/weather.util` | Sync del clima: cuántos días pedir, conversión de la respuesta de Open-Meteo, descarte del pronóstico. |
 | `modules/fences/fenceProgram.util` | Archivo del vallado programado (formato de `fence_program.h`): bytes y sha256 idénticos a los vectores del firmware, redondeo de coordenadas, rechazo de archivos inválidos; qué vallado rige en cada momento (prioridad por tipo de regla, transiciones, días de un ciclo, cruce de medianoche), línea de tiempo de un día y transiciones de un período. |
 | `modules/fences/fenceMessages.util` | Mensajes extendidos del firmware 6: estado del programa (subtipo 2) y salida o regreso al vallado (subtipo 3); resumen del estado del collar frente a la última versión publicada. |
+| `modules/environment/ndvi.service` | Sync del NDVI (repositorio y cliente falsos): nada sin credenciales, un año en tramos la primera vez, desde unos días antes de la última imagen después, y una zona que falla no frena a las demás. |
+| `modules/environment/copernicus.client` | Cliente de Copernicus (`fetch` falso): token reutilizado hasta un minuto antes de vencer, pedido de estadísticas en la proyección de la zona, errores del token y de la API con su respuesta, respuesta con otra forma. |
+| `modules/livestock/image.service` | Fotos de vacas en una carpeta temporal: webp de hasta 800 px sin agrandar, borrado solo de nombres generados por el sistema dentro de su carpeta (rechazo de otras rutas y de `..`), imagen ya borrada, registro y limpieza de imágenes huérfanas (quedan solo las líneas que no se pudieron procesar). |
 | `modules/telemetry/resend.util` | Huecos de secuencia a pedir al collar: hasta 4 mensajes, no después de un boot, el último recibido de menos de una hora, esperar un minuto, sin contar dos veces la misma transmisión. |
 
 ## Integración (backend)
@@ -82,6 +96,7 @@ Así también comprueban que `deploy.sql` aplica sobre el schema de producción.
 - **Requests:** a la app de Express con `supertest`, sin abrir un puerto.
 - **Jobs:** se llaman directamente (procesar mensajes, entregar notificaciones), sin esperar al cron.
 - **Servicios externos:** el envío de notificaciones (Web Push) es un mock: se verifica qué se mandaría.
+  Open-Meteo y Copernicus responden con un `fetch` falso; lo demás (zonas, SQL, upserts) es real.
 - **Aislamiento:** cada test empieza con las tablas vacías, menos los datos de referencia. Los archivos
   corren uno después del otro.
 
@@ -92,11 +107,17 @@ En `test/integration/`:
 | `sessions` | Login (cookies, `/me` con permisos, mismo error para usuario o contraseña incorrectos, límite de intentos fallidos (429 aun con la contraseña correcta, otra IP sigue entrando, vuelta a cero al acertar), tokens viejos con rol numérico); refresh con rotación, dos pestañas a la vez, reuso de un token rotado (cierra la sesión entera), token vencido; logout; sesiones de un usuario (cerrar una, cerrar todas menos la propia); permisos de cada rol en la API y unión de varios roles; el último administrador, también con dos administradores quitándose el rol o borrándose a la vez. |
 | `gateway` | Recepción con la clave del gateway (también revocado) y mensajes inválidos (el campo que falla); marcos dañados con valores fuera de rango, aceptados como corruptos; boot, diag y posiciones sin fix sin coordenadas; posiciones con su vaca y la zona más chica que las contiene; motivos de mensajes inválidos (repetido, movimiento imposible, fuera del área, collar desconocido); eventos de sueño y despertar, problemas del diag de firmware 4 y del de firmware 3, mensajes extendidos, eventos de un collar, listado de mensajes por fecha, niveles de batería con histéresis; salida y regreso al campo y entrada y salida de una zona de exclusión con dos posiciones seguidas, también entre lotes; notificaciones (una vez, con la vaca y el mapa, sin los regresos ni los eventos viejos, nada después de cerrar sesión, dispositivo dado de baja por el servicio, prueba); códigos distintos para collares creados a la vez; mensajes reenviados por un repetidor (se guarda quién los reenvió y cómo oyó al collar, el reenvío de una transmisión ya oída es duplicado, la señal de la posición es la del collar al repetidor). Precisión de las posiciones: la que manda el collar, el código de calidad leído según el firmware informado (también por un boot del mismo lote) o el HDOP; código fuera de rango (400). |
 | `analytics` | Comportamiento de una vaca con sus anomalías (desvío más fuerte primero, días fuera del período); explorador de anomalías por desvío principal y de comportamiento por vaca. |
-| `firmwares` | Placa y firmware del collar (el código del boot y la versión de su placa, también al subir el firmware después; la placa se conserva si un boot no la informa); firmwares solo documentados; código y versión únicos por placa; subir y quitar el binario (no durante un OTA); descarga del gateway por placa; OTA con el firmware de la placa de cada collar, el último de cada placa, rechazo si a una placa le falta, y el resultado de la instalación en el comando. |
+| `firmwares` | Placa y firmware del collar (el código del boot y la versión de su placa, también al subir el firmware después; la placa se conserva si un boot no la informa); firmwares solo documentados; código y versión únicos por placa; subir y quitar el binario (no durante un OTA); descarga del gateway por placa; OTA con el firmware de la placa de cada collar, el último de cada placa, rechazo si a una placa le falta, y el resultado de la instalación en el comando. Por la API: subida multipart con el nombre del archivo según placa, código y versión, quitar y volver a subir el binario, baja, archivo que no es de un ESP32, sin permiso (403). |
 | `downlink` | Comandos para los gateways: la respuesta a un mensaje pide el poll (`pollAfter`) y trae las cancelaciones; el poll espera que lleguen las recepciones de los otros gateways y entrega cada collar por el gateway que mejor lo escucha (promedio de la última hora, el anterior lo conserva si es parecido); la cola libre (una zona ocupa 5); el `assignCode` en la respuesta al `join`; el OTA solo por un gateway con OTA; comandos descartados por cola llena o por no escuchar al collar (vuelven) o no admitidos por el gateway; el paso a otro gateway cuando el que lo tenía pierde una transmisión que otro escuchó (cancelación en el anterior; su resultado cuenta si el collar le respondió, y entonces se cancela en el nuevo), pero no mientras el collar duerme; las recepciones recientes no frenan el poll; el `assignCode` de nuevo si el collar vuelve a hacer `join`; los mensajes reenviados por un repetidor no piden el poll, no cuentan como escuchar al collar ni en la señal, no mueven un comando y no reciben el `assignCode` de un `join`. |
 | `gatewayManagement` | Alta de gateways con la clave mostrada una sola vez (se guarda el hash, no se lista); edición y revocación (la clave deja de funcionar y vuelve al habilitarlo); clave nueva (la anterior deja de funcionar); 404 y 400; solo con `gateways:manage`. |
-| `breeds` | Alta y listado de razas; nombre repetido al crear y al renombrar (409); renombrar, también con el mismo nombre. |
-| `cows` | Fecha de nacimiento: se guarda y devuelve el mismo día elegido (no un instante), rechazo de un instante, categoría por edad desde ese día. Collar de una vaca desde el collar: asignarlo, pasarlo a otra vaca (cada una pierde el suyo), dejarlo sin vaca, historial, permiso y 404. |
+| `breeds` | Alta, listado, lectura y baja de razas; nombre repetido al crear y al renombrar (409); renombrar, también con el mismo nombre. |
+| `cows` | Fecha de nacimiento: se guarda y devuelve el mismo día elegido (no un instante), rechazo de un instante, categoría por edad desde ese día. Collar de una vaca desde el collar: asignarlo, pasarlo a otra vaca (cada una pierde el suyo), dejarlo sin vaca, historial, permiso y 404. Listado; la baja libera el collar y una segunda baja o editar una vaca borrada da 404. Grupos: alta, edición y baja (las vacas salen del grupo), solo con `cows:write`. |
+| `collars` | Código LoRa automático, MAC normalizada, código o MAC repetidos (también al editar), MAC inválida; edición (versión de firmware a `X.Y.Z`), listado, eventos; la baja saca el collar de su vaca y después todo da 404; solo con `collars:write`. |
+| `health` | Vacunación con su retiro y el refuerzo en el resumen, tratamiento con retiro desde su último día, pesadas y revisaciones; producto de otro tipo, inactivo o inexistente; evento futuro (400), vaca inexistente (404), sin `health:write` (403); anulación con motivo (una vez). Castración: torito a novillito, una segunda castración (409), la anulación vuelve la categoría, rechazo en hembras. Productos: alta, edición, filtro de activos, nombre repetido. |
+| `zones` | Alta (sin el vértice de cierre), lectura tal como se dibujó, edición y baja; filtro por tipo y tipos de zona; polígono que se cruza (moño), tipo inexistente, pocos vértices; sin permiso de escritura (403). |
+| `positions` | Posiciones de un rango (hoy por defecto, rango invertido 400), la última de cada collar con antigüedad máxima, distancia recorrida por collar, detalle de una posición con vaca, collar, batería, señal y estado. |
+| `dataWarehouse` | Carga del dw: una parada de 30 minutos y la caminata siguiente (distancia filtrada sin el último punto sin confirmar, y la cruda), actividad del día, batería diaria con la vaca del collar, dimensiones; una segunda corrida no duplica nada; registro de cada corrida en `etl_runs`; sin posiciones, nada. |
+| `environment` | Clima: sin zonas no se pide (no se sabe dónde está el campo), se pide en el centro de las zonas, se guardan solo las horas pasadas con datos y se sirven por la API (404 sin datos, rango), una segunda sync pide desde el día anterior y actualiza; sesión requerida. NDVI: solo potreros y zonas generales (no exclusiones), proyección UTM de la zona, un año en 5 pedidos la primera vez y uno solo después. |
 | `fencePrograms` | Vallado programado de un grupo: borrador con sus problemas (vértices de las zonas, transición entre vallados que no se tocan), vista previa de un día, publicación (archivo idéntico al de los vectores, servido al gateway con su tamaño, 404), entrega solo por un gateway con OTA, reemplazo de un programa pendiente, vacas en dos grupos con programa (422 al publicar, 409 al editar la vaca), versión 0 a la vaca que sale del grupo, cambio de collar, estado de cada collar y reenvío si informa otro programa, salida del vallado con el nombre del vallado; pedido de mensajes faltantes (una vez, esperando un minuto) y la antigüedad de una retransmisión. |
 
 ## Frontend

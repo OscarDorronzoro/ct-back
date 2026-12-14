@@ -3,7 +3,7 @@ import { and } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core/dialect';
 import { pgTable, integer, timestamp } from 'drizzle-orm/pg-core';
 
-import buildConditions from './buildConditions';
+import buildConditions, { type Where } from './buildConditions';
 
 const cows = pgTable('cows', {
   id: integer(),
@@ -12,7 +12,7 @@ const cows = pgTable('cows', {
 });
 
 // The WHERE the conditions make, with its parameters
-const where = (filter: object) => (
+const where = (filter: Where) => (
   new PgDialect().sqlToQuery(and(...buildConditions(cows, filter))!)
 );
 
@@ -43,6 +43,8 @@ describe('buildConditions', () => {
 
   it('refuses unknown columns and operators (they would be silently ignored filters)', () => {
     expect(() => buildConditions(cows, { name: { eq: 'x' } })).toThrow('Unknown filter field: name');
-    expect(() => buildConditions(cows, { id: { like: 'x' } })).toThrow('Operator not implemented: like');
+    // TypeScript refuses it too; the check stays for the callers still in JavaScript
+    const like = { id: { like: 'x' } } as unknown as Where;
+    expect(() => buildConditions(cows, like)).toThrow('Operator not implemented: like');
   });
 });

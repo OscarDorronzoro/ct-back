@@ -214,6 +214,11 @@ const cowService = {
 
     try {
       const cow = await db.transaction(async (tx) => {
+        // A deleted cow is not edited
+        if (!await cowRepository.findById(cowId, tx)) {
+          throw new AppError('COW_NOT_FOUND', 404);
+        }
+
         const programsMayChange = values.currentCollarId !== undefined
           || data.groupIds !== undefined;
         const collarsBefore = programsMayChange

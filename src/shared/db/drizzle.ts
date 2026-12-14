@@ -24,4 +24,8 @@ pool.on('error', (err) => {
 
 const db = drizzle(pool);
 
+export type Db = typeof db;
+// A transaction, or the database itself: what the repositories take as `tx`
+export type Executor = Db | Parameters<Parameters<Db['transaction']>[0]>[0];
+
 export default db;

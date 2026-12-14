@@ -122,6 +122,43 @@ describe('board and firmware of the collar', () => {
   });
 });
 
+describe('firmwares through the API', () => {
+  it('are uploaded with their binary, read, left without it and deleted', async () => {
+    const created = await admin.upload('post', '/api/firmwares', {
+      code: 3, version: '1.2.0', boardVersion: 2,
+    }, { name: 'collar.bin', ...binary(1) });
+
+    expect(created.status).toBe(201);
+    const { firmware } = created.body;
+    // The binary named by board, code and version
+    expect(firmware).toMatchObject({
+      code: 3, version: '1.2.0', boardVersion: 2, size: 4, filename: 'fw_b2_3_1.2.0.bin',
+    });
+    expect((await admin.get(`/api/firmwares/${firmware.id}`)).body).toMatchObject({ id: firmware.id });
+
+    const withoutBinary = await admin.delete(`/api/firmwares/${firmware.id}/file`);
+    expect(withoutBinary.body.firmware).toMatchObject({ filename: null, size: null });
+    const binaryAgain = await admin.upload('put', `/api/firmwares/${firmware.id}/file`, {}, { name: 'collar.bin', ...binary(2) });
+    expect(binaryAgain.body.firmware).toMatchObject({ size: 4 });
+
+    expect((await admin.delete(`/api/firmwares/${firmware.id}`)).status).toBe(204);
+    expect((await admin.get(`/api/firmwares/${firmware.id}`)).status).toBe(404);
+    expect((await admin.delete(`/api/firmwares/${firmware.id}`)).status).toBe(404);
+  });
+
+  it('rejects a file that is not an ESP image, and who cannot manage firmwares', async () => {
+    const { client: manager } = await loggedIn('ana', ['manager']);
+    const notFirmware = { name: 'notes.txt', buffer: Buffer.from('hola') };
+
+    const res = await admin.upload('post', '/api/firmwares', { code: 3, version: '1.0.0', boardVersion: 1 }, notFirmware);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('INVALID_FIRMWARE');
+    expect((await manager.upload('post', '/api/firmwares', { code: 3, version: '1.0.0', boardVersion: 1 })).status).toBe(403);
+    expect((await manager.get('/api/firmwares')).status).toBe(200);
+  });
+});
+
 describe('binary of a firmware', () => {
   it('is uploaded later, and removed keeping the firmware', async () => {
     const firmware = await upload({ code: 3, version: '1.0.0', boardVersion: 1 });

@@ -20,6 +20,7 @@ Documentación técnica y de gestión del proyecto.
 - [Instrucciones de instalación](installation.md)
 - [Documentación de la API](api.md)
 - [Tests automáticos](testing.md)
+- [Migración del backend a TypeScript](typescript.md)
 
 ## Operación
 - [Deploy](deploy.md)

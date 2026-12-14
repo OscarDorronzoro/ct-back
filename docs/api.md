@@ -307,7 +307,7 @@ Devuelve la vaca actualizada.
 
 - 400 Bad Request: datos inválidos o incompletos.
 - 400 Bad Request: `SEX_REQUIRED_FOR_CATEGORY` o `CATEGORY_SEX_MISMATCH`.
-- 404 Not Found: la vaca o la categoría no existe.
+- 404 Not Found: la vaca (también si ya fue borrada) o la categoría no existe.
 - 500 Internal Server Error: error al actualizar la vaca.
 
 ### DELETE /api/cows/:id
@@ -324,7 +324,7 @@ Elimina una vaca.
 
 #### Errores
 
-- 404 Not Found: la vaca no existe.
+- 404 Not Found: la vaca no existe o ya fue borrada (borrarla otra vez no cambia cuándo se borró).
 - 500 Internal Server Error: error al eliminar la vaca.
 
 
@@ -436,7 +436,7 @@ Devuelve el collar actualizado. Incluye `params`: la última configuración conf
 #### Errores
 
 - 400 Bad Request: datos inválidos o incompletos.
-- 404 Not Found: el collar no existe.
+- 404 Not Found: el collar no existe o fue borrado.
 - 500 Internal Server Error: error al actualizar el collar.
 
 ### PUT /api/collars/:id/cow
@@ -478,7 +478,7 @@ Elimina un collar.
 
 #### Errores
 
-- 404 Not Found: el collar no existe.
+- 404 Not Found: el collar no existe o ya fue borrado.
 - 500 Internal Server Error: error al eliminar el collar.
 
 

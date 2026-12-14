@@ -47,8 +47,33 @@ export function apiClient({ ip }: { ip?: string } = {}) {
     return keepCookies(await (body === undefined ? req : req.send(body)));
   };
 
+  // A multipart form, like the browser sends one with a file: the fields as strings, and the file
+  const upload = async (
+    method: 'post' | 'put',
+    url: string,
+    fields: Record<string, string | number>,
+    file?: { field?: string; name: string; buffer: Buffer },
+  ) => {
+    let req = request(app)[method](url);
+
+    if (cookies.size > 0) {
+      req = req.set('Cookie', [...cookies].map(([name, value]) => `${name}=${value}`).join('; '));
+    }
+
+    Object.entries(fields).forEach(([name, value]) => {
+      req = req.field(name, String(value));
+    });
+
+    if (file) {
+      req = req.attach(file.field ?? 'file', file.buffer, file.name);
+    }
+
+    return keepCookies(await req);
+  };
+
   return {
     cookies,
+    upload,
     get: (url: string) => send('get', url),
     post: (url: string, body?: object) => send('post', url, body),
     put: (url: string, body?: object) => send('put', url, body),

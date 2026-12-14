@@ -173,7 +173,8 @@ const collarRepository = {
         deletedAt: now,
         updatedAt: now,
       })
-      .where(eq(collars.id, id))
+      // Once: deleting it again would change when it was deleted
+      .where(and(eq(collars.id, id), isNull(collars.deletedAt)))
       .returning();
 
     return deleted ?? null;

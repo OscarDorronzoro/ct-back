@@ -95,3 +95,56 @@ describe('collar of a cow, from the collar', () => {
     expect((await client.put(`/api/collars/${collar.id}/cow`, {})).status).toBe(400);
   });
 });
+
+describe('cows', () => {
+  it('lists the cows, and deleting one takes its collar off', async () => {
+    const { client } = await loggedIn('ana', ['admin']);
+    const { collar } = (await client.post('/api/collars', { code: 12 })).body;
+    const { cow } = (await client.post('/api/cows', { alias: 'Aurora', currentCollarId: collar.id })).body;
+    await client.post('/api/cows', { alias: 'Bruma' });
+
+    const list = (await client.get('/api/cows')).body;
+    expect(list.map((c: { alias: string }) => c.alias).sort()).toEqual(['Aurora', 'Bruma']);
+
+    expect((await client.delete(`/api/cows/${cow.id}`)).status).toBe(204);
+    expect((await client.get(`/api/cows/${cow.id}`)).status).toBe(404);
+    expect((await client.get('/api/cows')).body).toHaveLength(1);
+    // The collar is free for another cow
+    expect((await client.get(`/api/collars/${collar.id}`)).body.cow).toBeNull();
+    const [assignment] = await query<{ date_to: Date | null }>('SELECT date_to FROM cow_collar_assignments');
+    expect(assignment.date_to).not.toBeNull();
+    expect((await client.delete(`/api/cows/${cow.id}`)).status).toBe(404);
+    expect((await client.put(`/api/cows/${cow.id}`, { alias: 'Otra' })).status).toBe(404);
+  });
+});
+
+describe('groups', () => {
+  it('creates, reads, renames and deletes a group, and its cows leave it', async () => {
+    const { client } = await loggedIn('ana', ['manager']);
+
+    const created = await client.post('/api/groups', { name: 'Tambo', description: 'Ordeñe' });
+    expect(created.status).toBe(201);
+    const { group } = created.body;
+    const { cow } = (await client.post('/api/cows', { alias: 'Aurora', groupIds: [group.id] })).body;
+
+    expect((await client.get(`/api/groups/${group.id}`)).body).toMatchObject({ name: 'Tambo', description: 'Ordeñe' });
+    expect((await client.get('/api/groups')).body).toHaveLength(1);
+
+    const renamed = await client.put(`/api/groups/${group.id}`, { name: 'Tambo 2' });
+    expect(renamed.body.group).toMatchObject({ name: 'Tambo 2', description: 'Ordeñe' });
+
+    expect((await client.delete(`/api/groups/${group.id}`)).status).toBe(204);
+    expect((await client.get(`/api/groups/${group.id}`)).status).toBe(404);
+    expect((await client.get(`/api/cows/${cow.id}`)).body.groups).toEqual([]);
+
+    expect((await client.put(`/api/groups/${group.id}`, { name: 'X' })).status).toBe(404);
+    expect((await client.delete(`/api/groups/${group.id}`)).status).toBe(404);
+  });
+
+  it('lets only who edits cows change the groups', async () => {
+    const { client } = await loggedIn('tito', ['technician']);
+
+    expect((await client.get('/api/groups')).status).toBe(200);
+    expect((await client.post('/api/groups', { name: 'Tambo' })).status).toBe(403);
+  });
+});

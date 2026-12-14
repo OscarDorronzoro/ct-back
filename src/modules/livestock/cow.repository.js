@@ -80,7 +80,8 @@ const cowRepository = {
       .set({
         deletedAt: new Date(),
       })
-      .where(eq(cows.id, id))
+      // Once: deleting it again would change when it was deleted
+      .where(and(eq(cows.id, id), isNull(cows.deletedAt)))
       .returning();
 
     return deleted ?? null;

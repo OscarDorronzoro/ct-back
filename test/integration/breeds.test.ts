@@ -45,4 +45,14 @@ describe('breeds', () => {
     expect(renamed.status).toBe(200);
     expect(renamed.body).toMatchObject({ id: breed.id, name: 'Holando Argentino' });
   });
+
+  it('reads a breed and deletes it', async () => {
+    const { client } = await loggedIn('ana', ['manager']);
+    const { breed } = (await client.post('/api/breeds', { name: 'Jersey' })).body;
+
+    expect((await client.get(`/api/breeds/${breed.id}`)).body).toMatchObject({ name: 'Jersey' });
+    expect((await client.delete(`/api/breeds/${breed.id}`)).status).toBe(204);
+    expect((await client.get(`/api/breeds/${breed.id}`)).status).toBe(404);
+    expect((await client.delete(`/api/breeds/${breed.id}`)).status).toBe(404);
+  });
 });

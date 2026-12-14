@@ -6,45 +6,47 @@ const LOG_ROOT = process.env.LOG_ROOT || '/var/log/cattle_tracker';
 // Tests (Vitest sets NODE_ENV=test): no log files and nothing printed (some tests log errors)
 const isTest = process.env.NODE_ENV === 'test';
 
-const transports = isTest ? [new winston.transports.Console({ silent: true })] : [
-  // Cosole
-  new winston.transports.Console(),
+const transports: winston.transport[] = isTest
+  ? [new winston.transports.Console({ silent: true })]
+  : [
+  // Console
+    new winston.transports.Console(),
 
-  // File. Combine log above logger global level (LOG_LEVEL)
-  new DailyRotateFile({
-    filename: `${LOG_ROOT}/combined-%DATE%.log`,
-    datePattern: 'YYYY-MM-DD',
-    maxSize: '20m',
-    maxFiles: '30d',
-  }),
+    // File. Combine log above logger global level (LOG_LEVEL)
+    new DailyRotateFile({
+      filename: `${LOG_ROOT}/combined-%DATE%.log`,
+      datePattern: 'YYYY-MM-DD',
+      maxSize: '20m',
+      maxFiles: '30d',
+    }),
 
-  // File. Error log and above levels
-  new DailyRotateFile({
-    filename: `${LOG_ROOT}/error-%DATE%.log`,
-    level: 'error',
-    datePattern: 'YYYY-MM-DD',
-    maxSize: '20m',
-    maxFiles: '90d',
-  }),
+    // File. Error log and above levels
+    new DailyRotateFile({
+      filename: `${LOG_ROOT}/error-%DATE%.log`,
+      level: 'error',
+      datePattern: 'YYYY-MM-DD',
+      maxSize: '20m',
+      maxFiles: '90d',
+    }),
 
-  // File. Warn log and above levels
-  new DailyRotateFile({
-    filename: `${LOG_ROOT}/warn-%DATE%.log`,
-    level: 'warn',
-    datePattern: 'YYYY-MM-DD',
-    maxSize: '20m',
-    maxFiles: '90d',
-  }),
+    // File. Warn log and above levels
+    new DailyRotateFile({
+      filename: `${LOG_ROOT}/warn-%DATE%.log`,
+      level: 'warn',
+      datePattern: 'YYYY-MM-DD',
+      maxSize: '20m',
+      maxFiles: '90d',
+    }),
 
-  // File. Info log and above levels
-  new DailyRotateFile({
-    filename: `${LOG_ROOT}/info-%DATE%.log`,
-    level: 'info',
-    datePattern: 'YYYY-MM-DD',
-    maxSize: '20m',
-    maxFiles: '30d',
-  }),
-];
+    // File. Info log and above levels
+    new DailyRotateFile({
+      filename: `${LOG_ROOT}/info-%DATE%.log`,
+      level: 'info',
+      datePattern: 'YYYY-MM-DD',
+      maxSize: '20m',
+      maxFiles: '30d',
+    }),
+  ];
 
 if (!isTest && process.env.LOG_LEVEL === 'debug') {
   transports.push(
