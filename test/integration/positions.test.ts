@@ -12,6 +12,9 @@ afterAll(closeDatabase);
 
 const MINUTE = 60_000;
 
+// From two hours ago until now: the positions of the setup, at any time of the day
+const lastHours = () => `dateFrom=${new Date(Date.now() - 120 * MINUTE).toISOString()}`;
+
 // A collar on a cow, and its positions some minutes ago (~110 m apart, one after another)
 async function setup(minutesAgo: number[]) {
   // Creating collars and cows: two roles
@@ -47,16 +50,25 @@ async function setup(minutesAgo: number[]) {
 }
 
 describe('positions', () => {
-  it('lists the positions of a range, today by default', async () => {
+  it('lists the positions of a range', async () => {
     const { client } = await setup([30, 20, 10]);
 
-    expect((await client.get('/api/positions')).body).toHaveLength(3);
+    expect((await client.get(`/api/positions?${lastHours()}`)).body).toHaveLength(3);
     const from = new Date(Date.now() - 25 * MINUTE).toISOString();
     const to = new Date(Date.now() - 15 * MINUTE).toISOString();
     const range = (await client.get(`/api/positions?dateFrom=${from}&dateTo=${to}`)).body;
     expect(range).toHaveLength(1);
 
     expect((await client.get(`/api/positions?dateFrom=${to}&dateTo=${from}`)).status).toBe(400);
+  });
+
+  it('lists the positions of today by default', async () => {
+    // Yesterday (a day and some minutes ago) and right now
+    const { client } = await setup([24 * 60 + 5, 0]);
+
+    const today = (await client.get('/api/positions')).body;
+    expect(today).toHaveLength(1);
+    expect(new Date(today[0].recordedAt).getTime()).toBeGreaterThan(Date.now() - MINUTE);
   });
 
   it('gives the latest position of each collar, not older than asked', async () => {
@@ -74,7 +86,7 @@ describe('positions', () => {
   it('adds up the distance of each collar in the range', async () => {
     const { client, collar } = await setup([30, 20, 10]);
 
-    const [distance] = (await client.get(`/api/positions/distance?collarId=${collar.id}`)).body;
+    const [distance] = (await client.get(`/api/positions/distance?collarId=${collar.id}&${lastHours()}`)).body;
     expect(distance).toMatchObject({ positions: 3 });
     // Two steps of ~111 m
     expect(Number(distance.meters)).toBeGreaterThan(200);
@@ -84,7 +96,7 @@ describe('positions', () => {
 
   it('opens a position with its cow, collar, battery and signal', async () => {
     const { client, collar, cow } = await setup([10]);
-    const [position] = (await client.get('/api/positions')).body;
+    const [position] = (await client.get(`/api/positions?${lastHours()}`)).body;
 
     const details = (await client.get(`/api/positions/${position.id}`)).body;
     expect(details).toMatchObject({
