@@ -42,7 +42,7 @@ TypeScript, entorno Node. En `src/`:
 | `modules/livestock/cowPermission.util` | Permiso que pide cada campo del formulario de vaca: el collar aparte del resto. |
 | `modules/identity/requestInfo.util` | IP y user agent que se guardan en la sesión: IPv4 dentro de IPv6, valores inválidos, caracteres de control. |
 | `modules/identity/loginAttempts` | Límite de intentos fallidos: bloqueo por usuario e IP hasta que termina la ventana, otra IP no se bloquea, mayúsculas, bloqueo de una IP que prueba muchos usuarios, vuelta a cero con la contraseña correcta (solo del usuario), clientes sin IP, limpieza de contadores vencidos. |
-| `modules/livestock/cow.validator` | Formulario de vaca: campos vacíos, quitar collar o categoría, sexo, grupos, imagen, fecha. |
+| `modules/livestock/cow.validator` | Formulario de vaca: campos vacíos, quitar collar o categoría, sexo, grupos, imagen, fecha de nacimiento como día del calendario (sin hora, días inexistentes). |
 | `modules/devices/collar.validator` | Alta de collar: MAC, versión de firmware, código LoRa. |
 | `modules/devices/command.validator` | Comandos a collares: parámetros y sus rangos, campos de cada tipo de comando, destinatarios. |
 | `modules/devices/commandRouting` | Gateway que entrega los comandos de un collar: mejor señal promedio, el anterior lo conserva si el otro no es claramente mejor, recepciones sin señal. |
@@ -96,6 +96,7 @@ En `test/integration/`:
 | `downlink` | Comandos para los gateways: la respuesta a un mensaje pide el poll (`pollAfter`) y trae las cancelaciones; el poll espera que lleguen las recepciones de los otros gateways y entrega cada collar por el gateway que mejor lo escucha (promedio de la última hora, el anterior lo conserva si es parecido); la cola libre (una zona ocupa 5); el `assignCode` en la respuesta al `join`; el OTA solo por un gateway con OTA; comandos descartados por cola llena o por no escuchar al collar (vuelven) o no admitidos por el gateway; el paso a otro gateway cuando el que lo tenía pierde una transmisión que otro escuchó (cancelación en el anterior; su resultado cuenta si el collar le respondió, y entonces se cancela en el nuevo), pero no mientras el collar duerme; las recepciones recientes no frenan el poll; el `assignCode` de nuevo si el collar vuelve a hacer `join`; los mensajes reenviados por un repetidor no piden el poll, no cuentan como escuchar al collar ni en la señal, no mueven un comando y no reciben el `assignCode` de un `join`. |
 | `gatewayManagement` | Alta de gateways con la clave mostrada una sola vez (se guarda el hash, no se lista); edición y revocación (la clave deja de funcionar y vuelve al habilitarlo); clave nueva (la anterior deja de funcionar); 404 y 400; solo con `gateways:manage`. |
 | `breeds` | Alta y listado de razas; nombre repetido al crear y al renombrar (409); renombrar, también con el mismo nombre. |
+| `cows` | Fecha de nacimiento: se guarda y devuelve el mismo día elegido (no un instante), rechazo de un instante, categoría por edad desde ese día. |
 | `fencePrograms` | Vallado programado de un grupo: borrador con sus problemas (vértices de las zonas, transición entre vallados que no se tocan), vista previa de un día, publicación (archivo idéntico al de los vectores, servido al gateway con su tamaño, 404), entrega solo por un gateway con OTA, reemplazo de un programa pendiente, vacas en dos grupos con programa (422 al publicar, 409 al editar la vaca), versión 0 a la vaca que sale del grupo, cambio de collar, estado de cada collar y reenvío si informa otro programa, salida del vallado con el nombre del vallado; pedido de mensajes faltantes (una vez, esperando un minuto) y la antigüedad de una retransmisión. |
 
 ## Frontend
@@ -116,7 +117,7 @@ En `src/`:
 | `shared/api/apiClient` | Cliente HTTP: validación de la respuesta con su esquema, renovación de la sesión al vencer el token (una sola vez, compartida), cuándo se cierra la sesión y cuándo no (servidor caído, sin red), mensajes de error traducidos (nunca el código del backend) y `errorMessage`. |
 | `shared/lib/format/formatNumber` | Números con separadores de Argentina, decimales exactos, abreviados y sin valor. |
 | `shared/lib/date/dateRange` | Rangos del historial: "Hoy" (mínimo 6 h), rangos móviles y fijos, desplazamiento, textos. |
-| `shared/lib/date/dateHelper` | Tiempo transcurrido ("hace 5 min") y formatos de día, hora y fecha con hora en la hora del campo. |
+| `shared/lib/date/dateHelper` | Tiempo transcurrido ("hace 5 min") y formatos de día, hora y fecha con hora en la hora del campo; días del calendario (`YYYY-MM-DD`) leídos como ese día y no el anterior, y escritos y leídos como dd/mm/aaaa. |
 | `shared/lib/geo/geo` | Distancias, áreas de polígonos, rumbo como punto cardinal y formatos. |
 | `widgets/map/lib/mapPoints` | Mapa: agrupación por collar, colores estables, recorridos y pesos del mapa de calor. |
 | `entities/zone/model/zoneStyles` | Color de cada tipo de zona y conversión de zonas a GeoJSON. |
@@ -128,7 +129,7 @@ En `src/`:
 | `features/push-notifications/lib/serverKey` | Clave del servidor (base64url) en bytes para suscribir el navegador, y si una suscripción se hizo con esa clave. |
 | `entities/zone/model/zone` | Zonas: los puntos de la API (`[lat, lon]`) como anillo del mapa (`[lon, lat]`) y de vuelta. |
 | `shared/lib/map-config/mapConfig` | Dónde arranca el mapa: el campo por defecto, la última posición del mapa en vivo, y sin almacenamiento o con datos rotos. |
-| `entities/cow/model/cow` | Nombre para mostrar y edad de la vaca. |
+| `entities/cow/model/cow` | Nombre para mostrar y edad de la vaca, contada desde el día de nacimiento. |
 | `widgets/explorer/model/explorer` | Explorador: fechas de los períodos, armado de los gráficos (fecha en el eje, la otra dimensión como series, demasiadas series), escalas de los ejes, formatos y CSV. |
 | `entities/viewer/model/permissions` | Permisos del usuario (`can`). |
 | `widgets/navigation/model/navItems` | Opciones del menú que ve cada usuario según sus permisos. |
@@ -147,8 +148,8 @@ En `src/`:
 |---|---|
 | `app/routes/ProtectedRoute` | Rutas privadas: muestra la página con sesión, manda al login sin sesión y ofrece reintentar si no se pudo verificar. |
 | `pages/login/ui/LoginPage` | Redirección después del login a la página pedida, o al mapa si ya hay sesión. |
-| `pages/settings/cows/form/ui/CowFormPage` | Qué envía el formulario de vaca: sin cambios, quitar collar, imagen y grupos, sexo y categoría, y qué campos puede cambiar cada rol (veterinario sin collar, técnico solo el collar). |
-| `pages/settings/cows/detail/ui/CowDetailPage` | Ficha de la vaca: datos, resumen sanitario y eventos; sin historia para quien no puede leerla; anular un evento con motivo; comportamiento de los últimos 30 días y días anómalos con sus motivos, sin pedirlo sin permiso de mapa. |
+| `pages/settings/cows/form/ui/CowFormPage` | Qué envía el formulario de vaca: sin cambios, quitar collar, imagen y grupos, sexo y categoría, fecha de nacimiento como dd/mm/aaaa enviada como el día escrito, y qué campos puede cambiar cada rol (veterinario sin collar, técnico solo el collar). |
+| `pages/settings/cows/detail/ui/CowDetailPage` | Ficha de la vaca: datos (la fecha de nacimiento elegida, no el día anterior; la categoría con desde cuándo aparte), resumen sanitario y eventos; sin historia para quien no puede leerla; anular un evento con motivo; comportamiento de los últimos 30 días y días anómalos con sus motivos, sin pedirlo sin permiso de mapa. |
 | `pages/settings/cows/new-event/ui/HealthEventFormPage` | Registro de un evento: productos según el tipo, solo los campos del tipo y números, producto obligatorio. |
 | `entities/collar/ui/CollarEvents` | Eventos recientes del collar en palabras, y sin eventos. |
 | `pages/settings/commands/form/ui/CommandFormPage` | Envío de un comando: tipos según los permisos, parámetros completados, zonas que entran en el collar, versión de firmware (solo las que tienen todas las placas de los collares), confirmación y faltantes. |
@@ -158,6 +159,7 @@ En `src/`:
 | `shared/ui/form/FileField` | Elegir un archivo y rechazo de los que superan el límite. |
 | `shared/ui/form/SelectField` | Select accesible: combobox con el nombre de su etiqueta (o `ariaLabel`), la opción elegida como contenido, obligatorio, lista de opciones asociada. |
 | `shared/ui/form/FormField` | Label asociado al input y botón para mostrar la contraseña. |
+| `shared/ui/form/DateField` | Fecha siempre como dd/mm/aaaa (sea cual sea el idioma del navegador): lo escrito con las barras puestas solas, sin valor mientras está incompleto o es imposible (error al salir del campo, el formulario no se envía), el calendario del navegador y un valor que cambia desde afuera. |
 | `shared/ui/form/ImageField` | Imagen actual, quitarla, reemplazarla y rechazo de archivos grandes o que no son imágenes. |
 | `shared/ui/form/MultiSelectField` | Agregar y quitar selecciones; con la lista vacía, agregar muestra un segundo selector. |
 | `shared/ui/entity-list-page/EntityListPage` | Pantalla de listado: búsqueda, botón de agregar según permiso, confirmación antes de eliminar y panel lateral (mapa). |
@@ -196,7 +198,7 @@ En `e2e/`:
 | Archivo | Qué prueba |
 |---|---|
 | `sessions` | Login y vuelta a la página pedida, contraseña incorrecta, cerrar sesión desde el menú; un usuario de consulta ve los datos sin forma de cambiarlos; una página que el rol no puede usar lo devuelve al mapa; el administrador ve los usuarios. |
-| `cows` | Alta de una vaca con collar, categoría y grupo, y su ficha; edición desde la ficha; borrado con confirmación; un error del backend mostrado en castellano (código de collar repetido). |
+| `cows` | Alta de una vaca con collar, categoría y grupo, y su ficha; edición desde la ficha; borrado con confirmación; un error del backend mostrado en castellano (código de collar repetido); la fecha de nacimiento elegida, igual en la ficha y de vuelta en el formulario. |
 | `health` | Vacunación con su retiro en el resumen y anulación con motivo (el retiro deja de contar); castración solo para machos. |
 | `zones` | Dibujo de una zona con el mouse; en un teléfono (táctil emulado), con la mira: mover el mapa, agregar cada punto, cerrar. |
 | `devices` | Subida de firmware (código repetido, archivo inválido); actualización enviada y seguida hasta que el gateway confirma; cambio de parámetros y cancelación; el encargado solo puede enviar comandos de zona. |

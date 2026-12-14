@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import {
-  id, idParams, idList, optionalField, date,
+  id, idParams, idList, optionalField,
 } from '../../shared/validation/common';
 import SEXES from './sex.constants';
 
@@ -21,7 +21,8 @@ export const cowBody = z.object({
   breedId: optionalField(id),
   sex: optionalField(z.enum(Object.values(SEXES))),
   categoryId: clearableId.optional(),
-  birthDate: optionalField(date),
+  // 'YYYY-MM-DD', as the user chose it (a calendar date, not an instant)
+  birthDate: optionalField(z.iso.date()),
 
   currentCollarId: clearableId.optional(),
 

@@ -9,12 +9,12 @@ export const TRACKS = Object.freeze({
 export const CALF_MONTHS = 12;
 export const ADULT_MONTHS = 24;
 
-// Whole months from birth to now
+// Whole months from birth ('YYYY-MM-DD') to now (its day in the time zone of the server)
 export function ageInMonths(birthDate, now) {
-  const months = (now.getFullYear() - birthDate.getFullYear()) * 12
-    + now.getMonth() - birthDate.getMonth();
+  const [year, month, day] = birthDate.split('-').map(Number);
+  const months = (now.getFullYear() - year) * 12 + now.getMonth() + 1 - month;
 
-  return now.getDate() < birthDate.getDate() ? months - 1 : months;
+  return now.getDate() < day ? months - 1 : months;
 }
 
 // Category the cow should have now (a name of TRACKS), or null to leave it as it is.

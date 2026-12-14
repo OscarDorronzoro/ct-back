@@ -3,16 +3,20 @@ import { describe, it, expect } from 'vitest';
 import { expectedCategory, ageInMonths } from './categoryRules.util';
 
 const now = new Date('2026-10-22T12:00:00');
+// 'YYYY-MM-DD', as the cow stores it
 const born = (monthsAgo: number) => {
   const date = new Date(now);
   date.setMonth(date.getMonth() - monthsAgo);
-  return date;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
 
 describe('ageInMonths', () => {
   it('counts whole months', () => {
-    expect(ageInMonths(new Date('2025-10-22T12:00:00'), now)).toBe(12);
-    expect(ageInMonths(new Date('2025-10-23T12:00:00'), now)).toBe(11);
+    expect(ageInMonths('2025-10-22', now)).toBe(12);
+    expect(ageInMonths('2025-10-23', now)).toBe(11);
+    expect(ageInMonths('2026-09-30', now)).toBe(0);
+    expect(ageInMonths('2023-12-01', now)).toBe(34);
   });
 });
 

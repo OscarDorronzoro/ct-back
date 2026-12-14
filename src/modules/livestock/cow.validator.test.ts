@@ -46,7 +46,11 @@ describe('cowBody', () => {
   });
 
   it('parses the birth date', () => {
-    expect(cowBody.parse({ birthDate: '2024-05-01' }).birthDate).toEqual(new Date('2024-05-01'));
+    // Kept as the calendar date the user chose
+    expect(cowBody.parse({ birthDate: '2024-05-01' }).birthDate).toBe('2024-05-01');
     expect(cowBody.safeParse({ birthDate: 'nope' }).success).toBe(false);
+    expect(cowBody.safeParse({ birthDate: '2024-02-30' }).success).toBe(false);
+    // An instant is not a date: its day depends on the time zone
+    expect(cowBody.safeParse({ birthDate: '2024-05-01T00:00:00Z' }).success).toBe(false);
   });
 });

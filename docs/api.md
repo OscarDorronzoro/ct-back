@@ -257,6 +257,12 @@ Sexo y categoría:
 - `categoryId`: categoría (ver `GET /api/categories`). Vacío o `null` la quita. Requiere el sexo
   y debe ser una categoría de ese sexo; la base también lo exige.
 
+Fecha de nacimiento:
+
+- `birthDate`: `YYYY-MM-DD`, un día del calendario (no un instante con hora: 400). Se guarda y se
+  devuelve igual, sin huso horario que la corra al día anterior. La edad para la categoría se cuenta
+  desde ese día.
+
 #### Response
 
 Devuelve la vaca creada.

@@ -59,3 +59,8 @@ INSERT INTO event_types (id, name) OVERRIDING SYSTEM VALUE VALUES
   (21, 'fenceReturn');
 
 SELECT setval(pg_get_serial_sequence('event_types', 'id'), (SELECT max(id) FROM event_types));
+
+-- Birth date of the cows as a calendar date ----------------------------------------------------------------------
+-- It was a timestamp at midnight UTC of the chosen day: read in the time zone of the field (UTC-3) it was the day
+-- before. The stored midnight is the chosen day, so the cast keeps it.
+ALTER TABLE cows ALTER COLUMN birth_date TYPE date USING birth_date::date;
